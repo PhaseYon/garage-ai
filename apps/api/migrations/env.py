@@ -1,15 +1,20 @@
-"""Alembic environment: how migrations connect to the database."""
+"""Alembic environment: how migrations connect to the database.
 
-from logging.config import fileConfig
+Alembic runs this file on every command (upgrade, downgrade, revision). It decides which
+database to use and gives Alembic our models for --autogenerate to compare against.
+"""
 
-from alembic import context
-from sqlalchemy import create_engine, pool
+from logging.config import fileConfig  # sets up logging from alembic.ini
 
-from garage_ebay.config import get_settings
-from garage_ebay.models import Base
+from alembic import context  # the running Alembic command: its config and helpers
+from sqlalchemy import create_engine, pool  # connect to the database
 
-config = context.config
+from garage_ebay.config import get_settings  # DATABASE_URL from .env / environment
+from garage_ebay.models import Base  # all our tables, via Base.metadata
 
+config = context.config  # the settings from alembic.ini, plus anything passed in code
+
+# Turn on Alembic's log output, except when tests ask it not to (keeps test output clean)
 if config.config_file_name is not None and config.attributes.get("configure_logger", True):
     fileConfig(config.config_file_name)
 
@@ -28,7 +33,7 @@ def run_migrations_offline() -> None:
     context.configure(
         url=database_url(),
         target_metadata=target_metadata,
-        literal_binds=True,
+        literal_binds=True,  # write values into the SQL text, since nothing runs it here
         dialect_opts={"paramstyle": "named"},
     )
     with context.begin_transaction():
@@ -36,9 +41,13 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
+    """Connect and run the migrations, all inside one transaction."""
+    # NullPool: open one connection and close it after; a pool is pointless for a one-off
     engine = create_engine(database_url(), poolclass=pool.NullPool)
     with engine.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata)
+        # Postgres can undo table changes in a transaction: a failed migration leaves
+        # the database as it was, not half-changed
         with context.begin_transaction():
             context.run_migrations()
 

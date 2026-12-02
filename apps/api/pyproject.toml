@@ -1,3 +1,6 @@
+# Project definition for the API: name, dependencies and tool settings, in one file.
+# Change dependencies with `uv add` / `uv remove`, which also update uv.lock (exact versions).
+
 [project]
 name = "garage-ebay"
 version = "0.1.0"
@@ -7,37 +10,42 @@ authors = [
     { name = "PhaseYon", email = "122104297+PhaseYon@users.noreply.github.com" }
 ]
 requires-python = ">=3.14"
+# Needed to run the app. ">=" is a minimum; uv.lock pins the exact versions installed.
 dependencies = [
-    "alembic>=1.20.1",
-    "fastapi[standard-no-fastapi-cloud-cli]>=0.165.0",
-    "psycopg[binary]>=3.3.9",
-    "pydantic-settings>=2.16.3",
-    "sqlalchemy>=2.1.9",
+    "alembic>=1.20.1",  # database migrations
+    "fastapi[standard-no-fastapi-cloud-cli]>=0.165.0",  # web framework + server, minus the cloud-deploy tool
+    "psycopg[binary]>=3.3.9",  # Postgres driver; "binary" ships prebuilt, no compiler needed
+    "pydantic-settings>=2.16.3",  # reads settings from .env / environment
+    "sqlalchemy>=2.1.9",  # ORM: tables as Python classes
 ]
 
+# How to package our code (src/garage_ebay) so it can be imported; uv's own builder
 [build-system]
 requires = ["uv_build>=0.13.5,<0.14.0"]
 build-backend = "uv_build"
 
+# Only for development: installed by `uv sync`, never needed in production
 [dependency-groups]
 dev = [
-    "httpx>=0.29.0",
-    "mypy>=2.4.1",
-    "pytest>=9.2.0",
-    "ruff>=0.17.6",
+    "httpx>=0.29.0",  # HTTP client used by FastAPI's TestClient
+    "mypy>=2.4.1",  # type checker
+    "pytest>=9.2.0",  # test runner
+    "ruff>=0.17.6",  # linter and formatter
 ]
 
+# Tells `fastapi dev` / `fastapi run` where the app object is
 [tool.fastapi]
 entrypoint = "garage_ebay.main:app"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = ["--strict-markers"]
+addopts = ["--strict-markers"]  # a typo in @pytest.mark.<name> is an error, not silently ignored
 
 [tool.ruff]
 line-length = 100
-target-version = "py314"
+target-version = "py314"  # suggest syntax available in Python 3.14
 
+# Which groups of lint rules to apply
 [tool.ruff.lint]
 select = [
     "E", "W",   # pycodestyle
@@ -51,7 +59,7 @@ select = [
 ]
 
 [tool.mypy]
-strict = true
-plugins = ["pydantic.mypy"]
+strict = true  # every function needs type hints; no silent "Any"
+plugins = ["pydantic.mypy"]  # teaches mypy how Pydantic models and settings work
 packages = ["garage_ebay", "tests"]
 mypy_path = "src"

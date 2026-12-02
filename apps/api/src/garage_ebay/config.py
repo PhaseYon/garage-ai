@@ -1,14 +1,21 @@
-"""App settings, read from environment variables or apps/api/.env."""
+"""App settings, read from environment variables or apps/api/.env.
 
-from functools import lru_cache
+Secrets and per-machine values (database address, later API keys) live outside the
+code, so the same code runs on your laptop, in tests and in production.
+"""
 
+from functools import lru_cache  # remembers a function's result after the first call
+
+# BaseSettings: like a Pydantic model, but fills fields from environment variables
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    # Read .env from the current folder; ignore unrelated variables in it
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    # e.g. postgresql+psycopg://garage:garage@localhost:5432/garage_ebay
+    # Filled from DATABASE_URL (names match case-insensitively). Required: startup fails
+    # with a clear error if it's missing. Format: postgresql+psycopg://user:pass@host:port/db
     database_url: str
 
 

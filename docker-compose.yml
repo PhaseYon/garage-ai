@@ -1,20 +1,32 @@
 # Local development and test services only. Never used for real data.
+# Start: `docker compose up -d db`  ·  Stop: `docker compose down` (data is kept)
+# Wipe all data: `docker compose down -v` (deletes the volume below)
 services:
   db:
+    # Official Postgres image, pinned to major version 18 so everyone runs the same version
     image: postgres:18
+    # On first start, the image creates this user, password and database. The password
+    # is a throwaway: the port below only accepts connections from this computer.
     environment:
       POSTGRES_USER: garage
       POSTGRES_PASSWORD: garage
       POSTGRES_DB: garage_ebay
+    # "host:container". Postgres listens on 5432 inside the container; we expose it as
+    # 5432 on 127.0.0.1 only, so other devices on your network can't reach it.
     ports:
       - "127.0.0.1:5432:5432"
+    # Keeps the data in a named Docker volume, so it survives container restarts and
+    # rebuilds. (Postgres 18 images store data under /var/lib/postgresql.)
     volumes:
       - db-data:/var/lib/postgresql
+    # Docker asks Postgres "ready?" every 2s; `docker compose up --wait` waits until it's
+    # healthy, so commands right after startup don't fail while Postgres is still booting.
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U garage -d garage_ebay"]
       interval: 2s
       timeout: 3s
       retries: 15
 
+# Named volumes are created by Docker and live outside the repo
 volumes:
   db-data:

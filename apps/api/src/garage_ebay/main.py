@@ -1,8 +1,11 @@
-"""The FastAPI app. Run locally with: uv run fastapi dev"""
+"""The FastAPI app: the entry point the server loads. Run locally with: uv run fastapi dev
 
-from fastapi import FastAPI
+`fastapi dev` finds `app` through [tool.fastapi] in pyproject.toml.
+"""
 
-from garage_ebay.routes import items
+from fastapi import FastAPI  # the web framework's application class
 
-app = FastAPI(title="garage-ebay API")
-app.include_router(items.router)
+from garage_ebay.routes import items  # the /items endpoints
+
+app = FastAPI(title="garage-ebay API")  # title shows at the top of /docs
+app.include_router(items.router)  # each new group of endpoints is added with one line like this

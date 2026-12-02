@@ -1,25 +1,38 @@
-"""The item endpoints, end to end through the API against the test database."""
+"""The item endpoints, end to end through the API against the test database.
 
-import uuid
+Patterns (see conftest.py for how fixtures work):
+- `client` sends real HTTP-style requests to the app; `session` lets a test set up or
+  inspect database rows directly. Both share one transaction, rolled back after the test.
+- Tests follow arrange / act / assert, separated by blank lines: set up, do the one
+  thing the name describes, then check the result.
+- `scan()` below is the happy-path helper: it scans and fails the test unless the API
+  replies 201. Tests that expect an error call `client.post` directly instead.
+- Status codes: 201 created, 200 ok, 404 not found, 409 duplicate warning,
+  422 invalid input (rejected by validation before any code runs).
+"""
 
-import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+import uuid  # random ids for "doesn't exist" cases
+
+import pytest  # test framework
+from fastapi.testclient import TestClient  # the API client fixture's type
+from sqlalchemy import func, select  # count rows directly in the database
+from sqlalchemy.orm import Session  # the database fixture's type
 
 from garage_ebay.models import ACTIVE_STATUSES, Item, ItemStatus
 
-UPC = "012345678905"
-OTHER_UPC = "036000291452"
+UPC = "012345678905"  # valid UPC-A used throughout
+OTHER_UPC = "036000291452"  # a different valid product
 
 
 def count_items(session: Session) -> int:
+    """How many items exist, read straight from the database (not through the API)."""
     return session.scalar(select(func.count()).select_from(Item)) or 0
 
 
 def scan(client: TestClient, upc: str, *, confirm: bool = False) -> dict[str, object]:
+    """Scan a barcode and return the saved item; fails the test unless the reply is 201."""
     response = client.post("/items/scan", json={"upc": upc, "confirm_duplicate": confirm})
-    assert response.status_code == 201, response.text
+    assert response.status_code == 201, response.text  # show the body if it fails
     body: dict[str, object] = response.json()
     return body
 
@@ -86,14 +99,16 @@ def test_upc_a_and_ean_13_forms_count_as_duplicates(client: TestClient) -> None:
 
 def test_different_barcode_is_not_a_duplicate(client: TestClient) -> None:
     scan(client, UPC)
-    scan(client, OTHER_UPC)
+    scan(client, OTHER_UPC)  # passes if this second scan gets 201
 
 
+# These two loop over the status list itself, so a status added to models.py is
+# tested automatically, whichever group it lands in.
 @pytest.mark.parametrize("status", sorted(set(ItemStatus) - ACTIVE_STATUSES))
 def test_inactive_item_does_not_trigger_warning(
     client: TestClient, session: Session, status: ItemStatus
 ) -> None:
-    session.add(Item(upc=UPC, status=status))
+    session.add(Item(upc=UPC, status=status))  # put an item in that status directly
     session.commit()
 
     scan(client, UPC)

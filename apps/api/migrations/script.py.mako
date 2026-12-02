@@ -1,4 +1,7 @@
-"""${message}
+<%doc>
+  Template Alembic fills in to create each new migration file (alembic revision).
+  ${...} parts are replaced with the generated values.
+</%doc>"""${message}
 
 Revision ID: ${up_revision}
 Revises: ${down_revision | comma,n}

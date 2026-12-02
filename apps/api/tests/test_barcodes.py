@@ -1,6 +1,11 @@
-"""Barcode check-digit rules. Pure functions: no database needed."""
+"""Barcode check-digit rules. Pure functions: no database needed.
 
-import pytest
+Pattern: @pytest.mark.parametrize runs one test once per listed value, so each barcode
+below is its own test case (and its own line in the results if it fails). The second
+value, `reason`, is only there to explain a failure.
+"""
+
+import pytest  # test framework
 
 from garage_ebay.services.items import is_valid_barcode, same_product_codes
 
@@ -33,7 +38,7 @@ def test_valid_barcodes(code: str) -> None:
     ],
 )
 def test_invalid_barcodes(code: str, reason: str) -> None:
-    assert not is_valid_barcode(code), reason
+    assert not is_valid_barcode(code), reason  # `, reason` is shown if the assert fails
 
 
 def test_upc_a_and_its_ean_13_form_are_the_same_product() -> None:
