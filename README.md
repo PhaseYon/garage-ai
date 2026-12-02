@@ -4,4 +4,9 @@ A web app that turns a boxed item into an eBay listing: scan the barcode, snap a
 
 **Stack:** Next.js, FastAPI, Celery + Redis, Postgres, Cloudflare R2.
 
-Status: not started yet. Setup instructions will follow with the code.
+## Repo layout
+
+- `apps/api/`: FastAPI back end. Setup and commands in [its README](apps/api/README.md).
+- `docker-compose.yml`: local Postgres for development and tests.
+
+Status: step 1 done (scan a barcode, save an item). No eBay, web app or background jobs yet.

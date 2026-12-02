@@ -1,0 +1,57 @@
+[project]
+name = "garage-ebay"
+version = "0.1.0"
+description = "API and workers for garage-ebay: scan a box, price it, list it on eBay."
+readme = "README.md"
+authors = [
+    { name = "PhaseYon", email = "122104297+PhaseYon@users.noreply.github.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "alembic>=1.20.1",
+    "fastapi[standard-no-fastapi-cloud-cli]>=0.165.0",
+    "psycopg[binary]>=3.3.9",
+    "pydantic-settings>=2.16.3",
+    "sqlalchemy>=2.1.9",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.5,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.fastapi]
+entrypoint = "garage_ebay.main:app"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = [
+    "E", "W",   # pycodestyle
+    "F",        # pyflakes
+    "I",        # import order
+    "B",        # likely bugs
+    "UP",       # modern syntax
+    "SIM",      # simplifications
+    "N",        # naming
+    "RUF",      # ruff's own rules
+]
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+packages = ["garage_ebay", "tests"]
+mypy_path = "src"
