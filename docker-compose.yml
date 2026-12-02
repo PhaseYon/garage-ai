@@ -2,31 +2,51 @@
 # Start: `docker compose up -d db`  ·  Stop: `docker compose down` (data is kept)
 # Wipe all data: `docker compose down -v` (deletes the volume below)
 services:
+  # What: the local Postgres database.
+  # Used for: development (garage_ebay) and tests (garage_ebay_test, made by the tests).
+  # Why: a container gives everyone the same database version, reset in seconds.
   db:
-    # Official Postgres image, pinned to major version 18 so everyone runs the same version
+    # What: the official Postgres image, version 18.
+    # Used for: Docker downloads it once, then reuses it.
+    # Why: pinned to 18 so every machine runs the same major version.
     image: postgres:18
-    # On first start, the image creates this user, password and database. The password
-    # is a throwaway: the port below only accepts connections from this computer.
+
+    # What: the user, password and database the image creates on first start.
+    # Used for: matches DATABASE_URL in apps/api/.env.example.
+    # Why: a throwaway password is fine: the port below only accepts this computer.
     environment:
       POSTGRES_USER: garage
       POSTGRES_PASSWORD: garage
       POSTGRES_DB: garage_ebay
-    # "host:container". Postgres listens on 5432 inside the container; we expose it as
-    # 5432 on 127.0.0.1 only, so other devices on your network can't reach it.
+
+    # What: makes the container's Postgres reachable from your computer.
+    # Used for: the app connects to localhost:5432.
+    # Why: bound to 127.0.0.1, so other devices on your network can't reach it.
+    # Syntax: "host_ip:host_port:container_port" -> "127.0.0.1:5432:5432".
     ports:
       - "127.0.0.1:5432:5432"
-    # Keeps the data in a named Docker volume, so it survives container restarts and
-    # rebuilds. (Postgres 18 images store data under /var/lib/postgresql.)
+
+    # What: where the database files are stored.
+    # Used for: data survives restarts and container rebuilds.
+    # Why: without a volume, data lives inside the container and is lost when it's removed.
+    # Syntax: "volume_name:path_in_container". Postgres 18 images keep data under
+    #   /var/lib/postgresql.
     volumes:
       - db-data:/var/lib/postgresql
-    # Docker asks Postgres "ready?" every 2s; `docker compose up --wait` waits until it's
-    # healthy, so commands right after startup don't fail while Postgres is still booting.
+
+    # What: Docker checks every 2 seconds whether Postgres is ready.
+    # Used for: `docker compose up --wait` waits for "healthy" before returning.
+    # Why: commands run right after startup won't fail while Postgres is still booting.
+    # Syntax: pg_isready = Postgres's own "are you accepting connections?" tool.
+    #   retries: 15 -> "unhealthy" after 15 failed checks in a row.
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U garage -d garage_ebay"]
       interval: 2s
       timeout: 3s
       retries: 15
 
-# Named volumes are created by Docker and live outside the repo
+# What: the named volume used above.
+# Used for: Docker creates and manages it, outside the repo.
+# Why: listing it here is how Compose knows to create it.
 volumes:
   db-data:

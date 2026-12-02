@@ -3,10 +3,19 @@
 Pattern: @pytest.mark.parametrize runs one test once per listed value, so each barcode
 below is its own test case (and its own line in the results if it fails). The second
 value, `reason`, is only there to explain a failure.
+
+Syntax: @pytest.mark.parametrize("code", ["a", "b"]) -> the test runs twice, with code="a"
+then code="b". `assert x, reason` -> if x is false, the failure message shows reason.
 """
 
-import pytest  # test framework
+# What: the test framework.
+# Used for: @pytest.mark.parametrize below.
+# Why: one test function covers many barcodes, each reported separately.
+import pytest
 
+# What: the barcode functions under test.
+# Used for: called directly, with no API or database.
+# Why: pure functions are fastest to test in isolation.
 from garage_ebay.services.items import is_valid_barcode, same_product_codes
 
 
@@ -38,7 +47,7 @@ def test_valid_barcodes(code: str) -> None:
     ],
 )
 def test_invalid_barcodes(code: str, reason: str) -> None:
-    assert not is_valid_barcode(code), reason  # `, reason` is shown if the assert fails
+    assert not is_valid_barcode(code), reason
 
 
 def test_upc_a_and_its_ean_13_form_are_the_same_product() -> None:

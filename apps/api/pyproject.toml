@@ -1,6 +1,9 @@
 # Project definition for the API: name, dependencies and tool settings, in one file.
 # Change dependencies with `uv add` / `uv remove`, which also update uv.lock (exact versions).
 
+# What: the package's identity.
+# Used for: uv installs our code as the importable package `garage_ebay`.
+# Why: an installed package imports the same way in the app, tests and tools.
 [project]
 name = "garage-ebay"
 version = "0.1.0"
@@ -10,7 +13,11 @@ authors = [
     { name = "PhaseYon", email = "122104297+PhaseYon@users.noreply.github.com" }
 ]
 requires-python = ">=3.14"
-# Needed to run the app. ">=" is a minimum; uv.lock pins the exact versions installed.
+
+# What: libraries needed to run the app.
+# Used for: `uv sync` installs them into .venv.
+# Why: ">=" = minimum version; uv.lock pins the exact versions, so every install matches.
+# Syntax: "name[extra]" -> also install the package's optional extra parts.
 dependencies = [
     "alembic>=1.20.1",  # database migrations
     "fastapi[standard-no-fastapi-cloud-cli]>=0.165.0",  # web framework + server, minus the cloud-deploy tool
@@ -19,12 +26,16 @@ dependencies = [
     "sqlalchemy>=2.1.9",  # ORM: tables as Python classes
 ]
 
-# How to package our code (src/garage_ebay) so it can be imported; uv's own builder
+# What: how our code is packaged.
+# Used for: turns src/garage_ebay/ into the installable package.
+# Why: uv_build is uv's own builder: fast and needs no extra config.
 [build-system]
 requires = ["uv_build>=0.13.5,<0.14.0"]
 build-backend = "uv_build"
 
-# Only for development: installed by `uv sync`, never needed in production
+# What: libraries only needed while developing.
+# Used for: tests, linting, type checks; `uv sync` installs them locally.
+# Why: kept out of `dependencies`, so production installs stay small.
 [dependency-groups]
 dev = [
     "httpx>=0.29.0",  # HTTP client used by FastAPI's TestClient
@@ -33,33 +44,50 @@ dev = [
     "ruff>=0.17.6",  # linter and formatter
 ]
 
-# Tells `fastapi dev` / `fastapi run` where the app object is
+# What: where the FastAPI app object is.
+# Used for: `uv run fastapi dev` finds it without arguments.
+# Why: our app isn't in a top-level main.py, where FastAPI looks by default.
+# Syntax: "package.module:variable" -> garage_ebay/main.py, variable `app`.
 [tool.fastapi]
 entrypoint = "garage_ebay.main:app"
 
+# What: pytest settings.
+# Used for: `uv run pytest` looks in tests/.
+# Why: --strict-markers turns a typo like @pytest.mark.paramterize into an error,
+#   instead of silently ignoring it.
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = ["--strict-markers"]  # a typo in @pytest.mark.<name> is an error, not silently ignored
+addopts = ["--strict-markers"]
 
+# What: Ruff settings (linter and formatter).
+# Used for: `uv run ruff check .` and `uv run ruff format .`.
+# Why: line-length 100 fits two files side by side; target py314 suggests modern syntax.
 [tool.ruff]
 line-length = 100
-target-version = "py314"  # suggest syntax available in Python 3.14
+target-version = "py314"
 
-# Which groups of lint rules to apply
+# What: which groups of lint rules apply.
+# Used for: each code (E, F, ...) turns on a family of checks.
+# Why: catches bugs and inconsistencies, not just style.
 [tool.ruff.lint]
 select = [
-    "E", "W",   # pycodestyle
-    "F",        # pyflakes
+    "E", "W",   # pycodestyle: basic style errors and warnings
+    "F",        # pyflakes: unused imports, undefined names
     "I",        # import order
-    "B",        # likely bugs
-    "UP",       # modern syntax
+    "B",        # likely bugs (bugbear)
+    "UP",       # modern syntax (pyupgrade)
     "SIM",      # simplifications
-    "N",        # naming
+    "N",        # naming conventions
     "RUF",      # ruff's own rules
 ]
 
+# What: mypy settings (type checker).
+# Used for: `uv run mypy` checks the app and tests.
+# Why: strict = every function needs type hints and no silent "Any"; the pydantic
+#   plugin teaches mypy how Pydantic models and settings work.
+# Syntax: mypy_path = "src" -> where to find our package's source.
 [tool.mypy]
-strict = true  # every function needs type hints; no silent "Any"
-plugins = ["pydantic.mypy"]  # teaches mypy how Pydantic models and settings work
+strict = true
+plugins = ["pydantic.mypy"]
 packages = ["garage_ebay", "tests"]
 mypy_path = "src"

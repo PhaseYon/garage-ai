@@ -2,24 +2,65 @@
 
 Each class here is one table; each `Mapped[...]` attribute is one column. Alembic reads
 these classes to draft migrations, so a change here needs a migration to reach the database.
+
+Comment format used in this codebase:
+    What: what the thing is.  Used for: what it does here.  Why: why this choice.
+    Syntax (optional): unusual syntax explained, with a sample input -> output.
 """
 
-import enum  # Python enums: fixed lists of allowed values (statuses, states)
-import uuid  # UUID type and uuid7(), for item ids
-from datetime import datetime  # type for timestamp columns
-from decimal import Decimal  # exact decimal numbers, used for money
-from typing import Any  # "any value", for the free-form JSON column
+# What: Python's built-in enum module (named, fixed sets of values).
+# Used for: ItemStatus, MatchState, PriceState, Strategy below.
+# Why: a typo like "scaned" becomes an error instead of a bad value saved silently.
+import enum
 
-# Column types and helpers. func.now() = the current date and time, as read by the
-# database when the row is written (used for created_at / updated_at).
+# What: Python's built-in UUID module (128-bit unique ids).
+# Used for: each item's id, generated with uuid.uuid7().
+# Why: ids can be created without asking the database, and don't reveal item counts.
+import uuid
+
+# What: Python's date-and-time type.
+# Used for: the type of timestamp columns (created_at, listed_at, ...).
+# Why: needed for type hints, so Mapped[datetime] tells mypy what the column holds.
+from datetime import datetime
+
+# What: Python's exact decimal number type.
+# Used for: money (final_price).
+# Why: floats can't store most decimals exactly: 0.1 + 0.2 == 0.30000000000000004.
+from decimal import Decimal
+
+# What: the type hint for "a value of any type".
+# Used for: values inside the aspects JSON column, e.g. {"Brand": "Sony", "Ports": 4}.
+# Why: eBay's item specifics vary by category, so their values have no single type.
+from typing import Any
+
+# What: SQLAlchemy column types and helpers.
+# Used for: DateTime / Numeric / String = column types. Enum = fixed list of values.
+#   MetaData = registry of all tables. func = call any SQL function from Python.
+# Why: SQLAlchemy writes the SQL for us, the same way on every Postgres database.
+# Syntax: func.now() -> SQL NOW(): the current date and time, read by the database.
 from sqlalchemy import DateTime, Enum, MetaData, Numeric, String, func
-from sqlalchemy.dialects.postgresql import JSONB  # Postgres's binary, indexable JSON type
 
-# DeclarativeBase: parent class of all tables. Mapped / mapped_column: typed columns.
+# What: JSONB, Postgres's JSON column type, stored in a parsed (binary) form.
+# Used for: the aspects column, e.g. {"Brand": "Sony", "Color": "Black"}.
+# Why: "binary" = parsed once on save, so reading keys is fast and they can be indexed;
+#   plain JSON stores raw text and re-parses it on every query.
+from sqlalchemy.dialects.postgresql import JSONB
+
+# What: SQLAlchemy's ORM building blocks (ORM = tables as Python classes).
+# Used for: DeclarativeBase = parent of every table class. Mapped[...] = a typed
+#   column. mapped_column(...) = that column's settings (type, default, index).
+# Why: typed columns let mypy catch mistakes like item.upc = 123 (should be text).
+# Syntax: `upc: Mapped[str] = mapped_column(String(13))` -> column upc VARCHAR(13) NOT NULL
+#   `Mapped[str | None]` -> the same column, but nullable (allowed to be empty).
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-# Templates for naming indexes and constraints (ix = index, uq = unique, ck = check,
-# fk = foreign key, pk = primary key). Predictable names let later migrations find them.
+# What: name templates for database indexes and constraints.
+# Used for: every index / unique rule / check rule / key gets a predictable name.
+# Why: migrations find these by name later; Postgres's own auto names can differ.
+# Syntax: %(table_name)s and %(column_0_name)s are blanks filled in per use:
+#   "ix_%(table_name)s_%(column_0_name)s" + index on items.upc -> "ix_items_upc"
+#   "ck_%(table_name)s_%(constraint_name)s" + rule "item_status" -> "ck_items_item_status"
+#   Prefixes: ix = index, uq = unique, ck = check, fk = foreign key, pk = primary key.
 NAMING_CONVENTION = {
     "ix": "ix_%(table_name)s_%(column_0_name)s",
     "uq": "uq_%(table_name)s_%(column_0_name)s",
@@ -29,14 +70,20 @@ NAMING_CONVENTION = {
 }
 
 
+# What: the parent class of every table class.
+# Used for: `class Item(Base)` registers Item as a table; Base.metadata lists them all.
+# Why: one shared parent applies the naming convention to every table automatically.
 class Base(DeclarativeBase):
     """Parent of every table class; holds the shared metadata (the list of all tables)."""
 
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
 
-# StrEnum members are also plain strings, so ItemStatus.SCANNED == "scanned". That makes
-# them easy to store as text and to send as JSON.
+# What: the item's lifecycle steps, shown on the dashboard.
+# Used for: the items.status column, e.g. scanned -> photographed -> ... -> shipped.
+# Why: StrEnum members are also plain strings (ItemStatus.SCANNED == "scanned"), so they
+#   store as text and send as JSON with no conversion.
+# Syntax: NAME = "value" -> code uses the NAME, the database and API see the "value".
 class ItemStatus(enum.StrEnum):
     """The steps you see on the dashboard, in order, plus two side statuses."""
 
@@ -53,11 +100,12 @@ class ItemStatus(enum.StrEnum):
     ARCHIVED = "archived"  # side status: not selling this one
 
 
-# A rescan of the same barcode warns while an item is in one of these: on its way to
-# eBay or listed there. Ended, archived and sold boxes are gone or off eBay, so a new
-# box with the same barcode is a separate item.
-# frozenset: a set can't be changed after creation, so no code can accidentally add or
-# remove a status at runtime, and "is X in it?" checks are fast.
+# What: the statuses in which a box counts as "active" (on its way to eBay, or listed).
+# Used for: the duplicate warning. Rescanning a barcode warns if an item is in one of
+#   these. Ended, archived and sold boxes are gone or off eBay, so a new box is separate.
+# Why: frozenset = a set that can't be changed after creation, so no code can add or
+#   remove a status by accident at runtime, and "is X in it?" checks are instant.
+# Syntax: frozenset({...}) -> {...} is a set literal; frozenset() makes it read-only.
 ACTIVE_STATUSES = frozenset(
     {
         ItemStatus.SCANNED,
@@ -70,6 +118,9 @@ ACTIVE_STATUSES = frozenset(
 )
 
 
+# What: progress of the background job that finds the product for a barcode.
+# Used for: the items.match_state column, e.g. pending -> matched.
+# Why: separate from status, so jobs update their own column while you keep scanning.
 class MatchState(enum.StrEnum):
     """Background job: finding the product for the barcode."""
 
@@ -78,6 +129,9 @@ class MatchState(enum.StrEnum):
     FAILED = "failed"  # no product found; the dashboard asks you to name it
 
 
+# What: progress of the background job that proposes a price.
+# Used for: the items.price_state column, e.g. queued -> researching -> ready.
+# Why: separate column, for the same reason as MatchState.
 class PriceState(enum.StrEnum):
     """Background job: researching and proposing a price."""
 
@@ -88,6 +142,9 @@ class PriceState(enum.StrEnum):
     FAILED = "failed"  # agent couldn't produce a price
 
 
+# What: the pricing approaches the agent can follow.
+# Used for: the items.strategy column; empty means "use the account's default".
+# Why: lets you price one item differently from your usual approach.
 class Strategy(enum.StrEnum):
     """How the pricing agent picks a price."""
 
@@ -96,7 +153,11 @@ class Strategy(enum.StrEnum):
     DYNAMIC = "dynamic"  # agent decides per item
 
 
-# `[E: enum.StrEnum]` makes this generic: it works for any of the enums above.
+# What: a helper that builds the column type for any of the enums above.
+# Used for: status, match_state, price_state and strategy all call it.
+# Why: one place holds the storage rules, so all four columns are stored the same way.
+# Syntax: `[E: enum.StrEnum]` makes the function generic: E stands for whichever enum is
+#   passed in. _enum_column(ItemStatus, "item_status") -> E is ItemStatus.
 def _enum_column[E: enum.StrEnum](enum_cls: type[E], name: str) -> Enum:
     """Store the enum's lowercase value as text, with a CHECK constraint on the allowed values.
 
@@ -105,63 +166,111 @@ def _enum_column[E: enum.StrEnum](enum_cls: type[E], name: str) -> Enum:
     """
     return Enum(
         enum_cls,
-        name=name,  # becomes part of the CHECK constraint's name, e.g. ck_items_item_status
-        native_enum=False,  # plain text column, not a Postgres ENUM type
+        name=name,  # part of the CHECK rule's name: "item_status" -> ck_items_item_status
+        native_enum=False,  # a plain text column, not a Postgres ENUM type
         create_constraint=True,  # the database itself rejects values outside the list
         length=32,  # text column size; room for longer state names later
-        # Store values ("scanned"), not member names ("SCANNED"), which is the default
+        # Store values ("scanned"), not member names ("SCANNED"), which is the default.
+        # Syntax: lambda members: [...] = a one-line unnamed function; [m.value for m in
+        #   members] = a list of each member's value -> ["scanned", "photographed", ...]
         values_callable=lambda members: [m.value for m in members],
     )
 
 
+# What: the items table: one row per physical box.
+# Used for: everything the app knows about a box, from scan to shipment.
+# Why: one row per box (not per product), so two identical boxes are two rows.
+# Syntax: __tablename__ sets the table's name in the database.
 class Item(Base):
     """One physical box."""
 
     __tablename__ = "items"
 
-    # uuid7 ids sort by creation time, which keeps the index tidy. Random ids (uuid4)
-    # scatter new rows across the index; sequential numbers would reveal item counts.
+    # What: the item's unique id (primary key).
+    # Used for: URLs like GET /items/01a23449-e9c7-74aa-84a2-570d3b26dd21.
+    # Why: uuid7 ids start with a timestamp, so new rows land at the end of the index
+    #   (fast inserts); random uuid4s scatter them, and counters reveal how many items exist.
+    # Syntax: default=uuid.uuid7 passes the function itself (no parentheses), so
+    #   SQLAlchemy calls it once per new row; uuid.uuid7() would reuse one id for all.
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
 
-    # Barcode exactly as scanned: 12 digits (UPC-A) or 13 (EAN-13).
-    # index=True: fast lookups by barcode, which every scan does for the duplicate check.
+    # What: the barcode exactly as scanned: 12 digits (UPC-A) or 13 (EAN-13).
+    # Used for: identifying the product, and finding duplicates when you rescan.
+    # Why: index=True builds a lookup structure, so every scan's duplicate check stays
+    #   fast; without it Postgres would read every row.
     upc: Mapped[str] = mapped_column(String(13), index=True)
 
-    # Where the box is in its life (what you see) ...
+    # What: where the box is in its life: the step you see.
+    # Used for: the dashboard's columns, e.g. "Awaiting approval".
+    # Why: default=SCANNED, so a new row is correct without the caller setting it.
     status: Mapped[ItemStatus] = mapped_column(
         _enum_column(ItemStatus, "item_status"), default=ItemStatus.SCANNED
     )
-    # ... and, separately, where each background job is. Separate columns let you keep
-    # scanning while jobs run, without the jobs overwriting your step.
+    # What: progress of the two background jobs (product match, price proposal).
+    # Used for: showing "matching..." or "price ready" beside an item.
+    # Why: separate from status, so a job finishing never overwrites the step you're on.
     match_state: Mapped[MatchState] = mapped_column(
         _enum_column(MatchState, "match_state"), default=MatchState.PENDING
     )
     price_state: Mapped[PriceState] = mapped_column(
         _enum_column(PriceState, "price_state"), default=PriceState.QUEUED
     )
-    # Empty means "use the account's default strategy"
+    # What: this item's pricing strategy, if you set one.
+    # Used for: pricing one box "patient" while your default is "fast".
+    # Why: nullable (empty = account default), so changing the default affects every
+    #   item you haven't overridden.
     strategy: Mapped[Strategy | None] = mapped_column(_enum_column(Strategy, "strategy"))
 
-    # Filled in by later steps (matching, pricing, publishing, orders).
-    # `X | None` means the column is nullable: empty until that step runs.
-    sku: Mapped[str | None] = mapped_column(String(64), unique=True)  # our id for eBay's API
-    epid: Mapped[str | None] = mapped_column(String(32))  # eBay catalog product id
-    title: Mapped[str | None] = mapped_column(String(80))  # eBay's title limit
-    category_id: Mapped[str | None] = mapped_column(String(16))  # eBay category
-    # eBay "item specifics" (brand, model, ...), whose keys vary by category
-    aspects: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
-    condition: Mapped[str | None] = mapped_column(String(32))  # e.g. new, open box
-    # Money is never a float: Numeric keeps exact cents (floats turn 0.1 + 0.2 into
-    # 0.30000000000000004). 10 digits total, 2 after the point.
-    final_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
-    # timezone=True stores an exact moment (UTC), not a wall-clock time without a zone
-    listed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    ebay_offer_id: Mapped[str | None] = mapped_column(String(64))  # eBay's id for our offer
-    ebay_listing_id: Mapped[str | None] = mapped_column(String(64))  # the live listing
-    ebay_order_id: Mapped[str | None] = mapped_column(String(64))  # the sale
+    # The columns below are filled in by later steps (matching, pricing, publishing,
+    # orders), so they're nullable: empty until that step runs.
 
-    # server_default: the database fills these in, so they're set even for rows not
-    # inserted through this code. onupdate: SQLAlchemy refreshes updated_at on each change.
+    # What: our own id for the item, sent to eBay.
+    # Used for: eBay's Inventory API identifies items by a seller-chosen SKU.
+    # Why: unique=True, because two items with one SKU would overwrite each other on eBay.
+    sku: Mapped[str | None] = mapped_column(String(64), unique=True)
+    # What: eBay's catalog product id (ePID), set when the barcode is matched.
+    # Used for: publishing with it auto-fills brand, model and specs on eBay.
+    # Why: text, not a number, because eBay treats it as an identifier, not math.
+    epid: Mapped[str | None] = mapped_column(String(32))
+    # What: the listing title.
+    # Used for: the headline buyers see, e.g. "Sony WH-1000XM4 Wireless Headphones".
+    # Why: String(80) because eBay rejects titles longer than 80 characters.
+    title: Mapped[str | None] = mapped_column(String(80))
+    # What: eBay's category id.
+    # Used for: where the listing appears, e.g. Headphones; it sets the required specifics.
+    # Why: text, because eBay treats category ids as identifiers.
+    category_id: Mapped[str | None] = mapped_column(String(16))
+    # What: eBay "item specifics" for this product.
+    # Used for: filters buyers use, e.g. {"Brand": "Sony", "Connectivity": "Bluetooth"}.
+    # Why: JSONB, because the keys differ per category and don't fit fixed columns.
+    # Syntax: dict[str, Any] = a dictionary with text keys and values of any type.
+    aspects: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # What: the item's condition.
+    # Used for: eBay's condition field, e.g. "NEW" or "NEW_OTHER" (open box).
+    # Why: text for now; it becomes a fixed list once we use eBay's condition values.
+    condition: Mapped[str | None] = mapped_column(String(32))
+    # What: the approved price.
+    # Used for: the price eBay lists, e.g. 24.99.
+    # Why: Numeric keeps exact cents; a float could store 24.99 as 24.989999999...
+    # Syntax: Numeric(10, 2) -> up to 10 digits, 2 after the point: max 99999999.99.
+    final_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    # What: when the listing went live on eBay.
+    # Used for: "days to sell" and the markdown rule for listings that sit too long.
+    # Why: timezone=True stores an exact moment (UTC), so it reads correctly anywhere.
+    listed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # What: eBay's ids for our offer, the live listing, and the sale.
+    # Used for: calls back to eBay, e.g. ending a listing needs ebay_offer_id.
+    # Why: stored so we never have to search eBay to find our own items.
+    ebay_offer_id: Mapped[str | None] = mapped_column(String(64))
+    ebay_listing_id: Mapped[str | None] = mapped_column(String(64))
+    ebay_order_id: Mapped[str | None] = mapped_column(String(64))
+
+    # What: when the row was created and last changed.
+    # Used for: sorting (newest first) and debugging ("when did this change?").
+    # Why: server_default makes the database fill these, so rows inserted any other
+    #   way get them too; onupdate makes SQLAlchemy refresh updated_at on every change.
+    # Syntax: func.now() -> SQL NOW() -> the current date and time, e.g.
+    #   2026-12-02 01:06:28+00.
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

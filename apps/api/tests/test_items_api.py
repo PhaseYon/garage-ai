@@ -11,28 +11,60 @@ Patterns (see conftest.py for how fixtures work):
   422 invalid input (rejected by validation before any code runs).
 """
 
-import uuid  # random ids for "doesn't exist" cases
+# What: Python's UUID module.
+# Used for: uuid.uuid4() -> a random id that matches no item, for the 404 test.
+# Why: a well-formed id that doesn't exist is different from a malformed one (422).
+import uuid
 
-import pytest  # test framework
-from fastapi.testclient import TestClient  # the API client fixture's type
-from sqlalchemy import func, select  # count rows directly in the database
-from sqlalchemy.orm import Session  # the database fixture's type
+# What: the test framework.
+# Used for: @pytest.mark.parametrize to run one test per status or bad barcode.
+# Why: see conftest.py.
+import pytest
 
+# What: the type of the `client` fixture (see conftest.py).
+# Used for: test function type hints.
+# Why: mypy then checks every call the tests make.
+from fastapi.testclient import TestClient
+
+# What: SQLAlchemy query helpers.
+# Used for: counting rows directly in the database, in count_items().
+# Why: checks what was really saved, independent of what the API says.
+from sqlalchemy import func, select
+
+# What: the type of the `session` fixture (see conftest.py).
+# Used for: test function type hints.
+# Why: same reason as TestClient above.
+from sqlalchemy.orm import Session
+
+# What: the Item table and its statuses.
+# Used for: setting up items in a given status, and looping over every status.
+# Why: tests read the lists from models.py, so they stay in sync with it.
 from garage_ebay.models import ACTIVE_STATUSES, Item, ItemStatus
 
-UPC = "012345678905"  # valid UPC-A used throughout
-OTHER_UPC = "036000291452"  # a different valid product
+# What: two valid barcodes used throughout.
+# Used for: UPC = the product being scanned; OTHER_UPC = an unrelated product.
+# Why: fixed values keep tests repeatable.
+UPC = "012345678905"
+OTHER_UPC = "036000291452"
 
 
+# What: counts items straight from the database.
+# Used for: assert count_items(session) == 1 -> exactly one item was saved.
+# Why: proves "nothing saved" claims by looking at the table, not the API's reply.
+# Syntax: `... or 0` -> use 0 if the query returns None.
 def count_items(session: Session) -> int:
     """How many items exist, read straight from the database (not through the API)."""
     return session.scalar(select(func.count()).select_from(Item)) or 0
 
 
+# What: scans a barcode and returns the saved item as a dict.
+# Used for: scan(client, UPC) -> {"id": "...", "upc": "012345678905", "status": ...}.
+# Why: the happy path in one line; it fails the test unless the reply is 201.
+# Syntax: `assert ..., response.text` -> on failure, shows the response body.
 def scan(client: TestClient, upc: str, *, confirm: bool = False) -> dict[str, object]:
     """Scan a barcode and return the saved item; fails the test unless the reply is 201."""
     response = client.post("/items/scan", json={"upc": upc, "confirm_duplicate": confirm})
-    assert response.status_code == 201, response.text  # show the body if it fails
+    assert response.status_code == 201, response.text
     body: dict[str, object] = response.json()
     return body
 
@@ -102,8 +134,11 @@ def test_different_barcode_is_not_a_duplicate(client: TestClient) -> None:
     scan(client, OTHER_UPC)  # passes if this second scan gets 201
 
 
-# These two loop over the status list itself, so a status added to models.py is
-# tested automatically, whichever group it lands in.
+# What: two tests run once per status: inactive ones must not warn, active ones must.
+# Used for: covers all 11 statuses, e.g. test_..._does_not_trigger_warning[sold].
+# Why: they loop over the lists in models.py, so a new status is tested automatically.
+# Syntax: set(ItemStatus) - ACTIVE_STATUSES -> every status not in the active set.
+#   sorted(...) -> fixed order, so test names are the same on every run.
 @pytest.mark.parametrize("status", sorted(set(ItemStatus) - ACTIVE_STATUSES))
 def test_inactive_item_does_not_trigger_warning(
     client: TestClient, session: Session, status: ItemStatus
