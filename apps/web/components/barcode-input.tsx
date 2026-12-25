@@ -1,0 +1,91 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { decodeBarcode } from "@/lib/barcode";
+import { useAction, useBrowserCheck } from "@/lib/hooks";
+import { Camera } from "./camera";
+import { Button, ErrorText, Field, inputClass, PhotoButton } from "./ui";
+
+const hasMouse = () => matchMedia("(pointer: fine)").matches;
+const canUseLiveCamera = () => window.isSecureContext && !!navigator.mediaDevices;
+
+interface BarcodeInputProps {
+  busy: boolean;
+  cameraOn: boolean;
+  lastCode?: string;
+  onCameraToggle: () => void;
+  onCode: (code: string) => void;
+}
+
+export function BarcodeInput({
+  busy,
+  cameraOn,
+  lastCode,
+  onCameraToggle,
+  onCode,
+}: BarcodeInputProps) {
+  const field = useRef<HTMLInputElement>(null);
+  const [code, setCode] = useState("");
+  const decoding = useAction();
+  const liveCamera = useBrowserCheck(canUseLiveCamera);
+
+  useEffect(() => {
+    if (hasMouse()) field.current?.focus();
+    const catchScannerKeys = (event: KeyboardEvent) => {
+      const isTyping = event.target instanceof HTMLInputElement && event.target.type === "text";
+      if (/^\d$/.test(event.key) && !isTyping) field.current?.focus();
+    };
+    document.addEventListener("keydown", catchScannerKeys);
+    return () => document.removeEventListener("keydown", catchScannerKeys);
+  }, []);
+
+  const decodePhoto = (photo: File) =>
+    decoding.run(async () => {
+      const found = await decodeBarcode(photo);
+      if (!found) throw new Error("No barcode found. Try again closer and straight on, or type it.");
+      onCode(found);
+    });
+
+  return (
+    <>
+      {cameraOn && liveCamera && <Camera ignore={lastCode} onCode={onCode} />}
+      <form
+        className="grid gap-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (busy || !code.trim()) return;
+          onCode(code);
+          setCode("");
+        }}
+      >
+        <Field label="Barcode">
+          <input
+            ref={field}
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
+            placeholder="Scan or type the digits"
+            className={`${inputClass} font-mono`}
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
+          />
+        </Field>
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" variant="primary" disabled={busy}>
+            Add box
+          </Button>
+          {liveCamera && (
+            <Button onClick={onCameraToggle}>{cameraOn ? "Stop camera" : "Use camera"}</Button>
+          )}
+          <PhotoButton
+            label={decoding.busy ? "Reading…" : "Photo of barcode"}
+            useCamera
+            disabled={busy || decoding.busy}
+            onPick={decodePhoto}
+          />
+        </div>
+      </form>
+      <ErrorText>{decoding.error}</ErrorText>
+    </>
+  );
+}
