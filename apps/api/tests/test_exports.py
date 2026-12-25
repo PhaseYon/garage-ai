@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from garage_ebay.models import Condition, Export, Item, ItemStatus
-from garage_ebay.services.exports import HEADER, build_csv, one_line, safe_html, upc_a
+from garage_ebay.services.exports import HEADER, as_html, build_csv, one_line, upc_a
 
 EBAY_HEADER_SHA256 = "90a49da84a18c417ae4611430090267de890c566648fe9cfd3030fa255dec4b1"
 
@@ -24,7 +24,7 @@ def test_row_survives_tricky_text(session: Session) -> None:
     item = add_item(
         session,
         title='=Lamp, 12" "retro"\n🎧',
-        description='<p class="x">Big,\r\n"bright" & new</p><script>alert(1)</script>',
+        description='Big,\r\n"bright" & new\r\n\r\n<script>alert(1)</script>',
     )
 
     content = build_csv([item])
@@ -42,24 +42,18 @@ def test_row_survives_tricky_text(session: Session) -> None:
         "Quantity": "1",
         "Item photo URL": "",
         "Condition ID": "NEW",
-        "Description": '<p>Big, "bright" &amp; new</p>&lt;script&gt;alert(1)&lt;/script&gt;',
+        "Description": '<p>Big, "bright" &amp; new</p><p>&lt;script&gt;alert(1)&lt;/script&gt;</p>',
         "Format": "FixedPrice",
     }
     assert row[0] == "Draft"
 
 
-@pytest.mark.parametrize(
-    ("raw", "safe"),
-    [
-        ("a<br/>b<BR />", "a<br>b<BR>"),
-        ("<b onclick='x'>hi</b>", "<b>hi</b>"),
-        ("<body><img src=x>", "&lt;body&gt;&lt;img src=x&gt;"),
-        ("&lt;script&gt; &amp; 3 < 4", "&lt;script&gt; &amp; 3 &lt; 4"),
-        ("<b <script>", "&lt;b &lt;script&gt;"),
-    ],
-)
-def test_description_keeps_only_safe_tags(raw: str, safe: str) -> None:
-    assert safe_html(raw) == safe
+def test_description_becomes_escaped_paragraphs() -> None:
+    assert (
+        as_html("One\nline\n\n\n<b>2 & 3</b>\n")
+        == "<p>One line</p><p>&lt;b&gt;2 &amp; 3&lt;/b&gt;</p>"
+    )
+    assert as_html("") == ""
 
 
 def test_titles_with_a_leading_sign_are_kept() -> None:

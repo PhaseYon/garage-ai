@@ -2,7 +2,6 @@ import logging
 import re
 import textwrap
 import uuid
-from html import escape
 
 import httpx
 from sqlalchemy import ColumnElement, update
@@ -91,7 +90,7 @@ def save_draft(session: Session, item_id: uuid.UUID, hint: str | None, draft: Dr
     )
     category = match_category(draft.category_path or "")
     item.title = item.title or textwrap.shorten(draft.title, 80, placeholder="") or None
-    item.description = item.description or "".join(f"<p>{escape(p)}</p>" for p in draft.paragraphs)
+    item.description = item.description or "\n\n".join(draft.paragraphs)
     item.category_id = item.category_id or (category.id if category else None)
     item.market_price = price or item.market_price
     enough = len(good) >= MIN_GOOD_COMPARABLES

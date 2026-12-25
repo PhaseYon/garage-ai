@@ -98,7 +98,7 @@ def test_first_photo_prices_and_describes_the_item(
     assert body["research_state"] == "ready"
     assert body["status"] == "awaiting_approval"
     assert body["market_price"] == "62.50"
-    assert body["description"] == "<p>Boxed &lt;headphones&gt;.</p><p>Black.</p>"
+    assert body["description"] == "Boxed <headphones>.\n\nBlack."
     assert body["category_id"] == "112529"
     assert len(body["title"]) <= 80
     assert len(body["price_runs"][0]["comparables"]) == 4

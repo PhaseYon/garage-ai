@@ -14,16 +14,15 @@ from garage_ebay.services.items import ItemRuleError, same_product_codes
 
 HEADER = (Path(__file__).parents[1] / "data/draft-header.csv").read_bytes().decode()
 CONDITION_IDS = {Condition.NEW: "NEW", Condition.USED: "USED"}
-SAFE_TAG = re.compile(r"&lt;(/?(?:p|br|ul|li|b))(?:\s(?:(?!&[lg]t;).)*|/)?&gt;", re.IGNORECASE)
 
 
 def one_line(text: str) -> str:
     return " ".join(text.split()).lstrip("=@ ")
 
 
-def safe_html(text: str) -> str:
-    escaped = html.escape(one_line(html.unescape(text)), quote=False)
-    return SAFE_TAG.sub(r"<\1>", escaped)
+def as_html(text: str) -> str:
+    paragraphs = (one_line(p) for p in re.split(r"\n\s*\n", text))
+    return "".join(f"<p>{html.escape(p, quote=False)}</p>" for p in paragraphs if p)
 
 
 def upc_a(barcode: str) -> str:
@@ -40,7 +39,7 @@ def draft_row(item: Item) -> dict[str, object]:
         "Price": item.final_price,
         "Quantity": 1,
         "Condition ID": CONDITION_IDS.get(item.condition),
-        "Description": safe_html(item.description or ""),
+        "Description": as_html(item.description or ""),
         "Format": "FixedPrice",
     }
 
