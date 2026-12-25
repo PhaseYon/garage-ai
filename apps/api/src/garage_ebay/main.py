@@ -1,7 +1,15 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
-from garage_ebay.routes import items
+from garage_ebay.routes import exports, items, photos, preferences, research
+from garage_ebay.services.items import ItemRuleError
 
 app = FastAPI(title="garage-ebay API")
 
-app.include_router(items.router)
+for module in (items, photos, research, exports, preferences):
+    app.include_router(module.router)
+
+
+@app.exception_handler(ItemRuleError)
+def item_rule_error(_: Request, error: ItemRuleError) -> JSONResponse:
+    return JSONResponse(status_code=409, content={"detail": str(error)})

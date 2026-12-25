@@ -1,13 +1,27 @@
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from garage_ebay.models import ACTIVE_STATUSES, Item
+from garage_ebay.models import ACTIVE_STATUSES, Item, ItemStatus, Preferences
+from garage_ebay.services.pricing import asking_price
 
 BARCODE_LENGTHS = (12, 13)
+DRAFT_STATUSES = {ItemStatus.SCANNED, ItemStatus.PHOTOGRAPHED, ItemStatus.AWAITING_APPROVAL}
+APPROVABLE_STATUSES = {ItemStatus.AWAITING_APPROVAL, ItemStatus.FAILED, ItemStatus.ENDED}
+EDITABLE_STATUSES = DRAFT_STATUSES | APPROVABLE_STATUSES | {ItemStatus.APPROVED}
+NEXT_STATUSES = {
+    ItemStatus.EXPORTED: {ItemStatus.LISTED, ItemStatus.FAILED},
+    ItemStatus.LISTED: {ItemStatus.SOLD, ItemStatus.ENDED},
+    ItemStatus.SOLD: {ItemStatus.SHIPPED},
+}
+
+
+class ItemRuleError(Exception):
+    pass
 
 
 def is_valid_barcode(code: str) -> bool:
@@ -61,3 +75,66 @@ def list_items(session: Session, *, limit: int, offset: int) -> Sequence[Item]:
 
 def get_item(session: Session, item_id: uuid.UUID) -> Item | None:
     return session.get(Item, item_id)
+
+
+def get_preferences(session: Session) -> Preferences:
+    preferences = session.get(Preferences, 1)
+    if preferences is None:
+        preferences = Preferences(id=1)
+        session.add(preferences)
+        session.flush()
+    return preferences
+
+
+def refresh_draft_status(item: Item, preferences: Preferences) -> None:
+    if item.status not in DRAFT_STATUSES:
+        return
+    if not item.photos:
+        item.status = ItemStatus.SCANNED
+    elif item.title and asking_price(item, preferences) is not None:
+        item.status = ItemStatus.AWAITING_APPROVAL
+    else:
+        item.status = ItemStatus.PHOTOGRAPHED
+
+
+def update_item(session: Session, item: Item, changes: dict[str, Any]) -> None:
+    if item.status not in EDITABLE_STATUSES:
+        raise ItemRuleError(f"An item that is {item.status} can't be edited.")
+    if changes.keys() & {"market_price", "discount_percent"}:
+        item.final_price = None
+    for name, value in changes.items():
+        setattr(item, name, value)
+    if item.status is ItemStatus.APPROVED:
+        item.status = ItemStatus.AWAITING_APPROVAL
+    refresh_draft_status(item, get_preferences(session))
+    session.commit()
+
+
+def approve_items(session: Session, ids: Sequence[uuid.UUID]) -> Sequence[Item]:
+    items = session.scalars(select(Item).where(Item.id.in_(ids)).with_for_update()).all()
+    if len(items) != len(set(ids)):
+        raise ItemRuleError("Some of these items no longer exist.")
+    preferences = get_preferences(session)
+    for item in items:
+        price = asking_price(item, preferences)
+        name = item.title or item.upc
+        if item.status not in APPROVABLE_STATUSES:
+            raise ItemRuleError(f"{name} isn't ready for approval.")
+        if not item.title or not item.category_id or price is None:
+            raise ItemRuleError(f"{name} needs a title, a category and a price.")
+        item.final_price = price
+        item.status = ItemStatus.APPROVED
+        item.export_id = None
+    session.commit()
+    return items
+
+
+def set_status(session: Session, item: Item, status: ItemStatus) -> None:
+    if status is ItemStatus.ARCHIVED:
+        allowed = item.status in EDITABLE_STATUSES
+    else:
+        allowed = status in NEXT_STATUSES.get(item.status, set())
+    if not allowed:
+        raise ItemRuleError(f"An item that is {item.status} can't become {status}.")
+    item.status = status
+    session.commit()
