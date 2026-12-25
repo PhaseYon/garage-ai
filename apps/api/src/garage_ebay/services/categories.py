@@ -1,7 +1,6 @@
 import csv
 import gzip
 import re
-from collections.abc import Iterable
 from functools import lru_cache
 from operator import itemgetter
 from pathlib import Path
@@ -29,15 +28,13 @@ def category_words() -> list[tuple[Category, set[str], set[str]]]:
     ]
 
 
-def find_categories(ids: Iterable[str]) -> list[Category]:
-    categories = load_categories()
-    return [categories[i] for i in ids if i in categories]
-
-
 def search_categories(query: str, limit: int = 20) -> list[Category]:
+    by_id = load_categories().get(query.strip())
+    if by_id:
+        return [by_id]
     wanted = words(query)
     matches = [
-        ((-len(wanted & path), -len(wanted & name), len(path), category.path), category)
+        ((-len(wanted & path), -len(wanted & name) / len(name), len(path), category.path), category)
         for category, path, name in category_words()
         if wanted & path
     ]
