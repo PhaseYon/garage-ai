@@ -1,0 +1,77 @@
+# How the code fits together
+
+```text
+browser ──> apps/web (Next.js, :3000) ──/api──> apps/api (FastAPI, :8000) ──> Postgres
+                                                      │
+                                                      ├──> photos on disk
+                                                      └──> UPCitemdb, Claude
+```
+
+The browser only talks to the web app, which passes `/api/*` on to the API. All rules and prices live in the API; the web app only displays them.
+
+## An item's life
+
+```text
+scanned → photographed → awaiting approval → approved → exported → listed → sold → shipped
+```
+
+| Moves to | When |
+| --- | --- |
+| photographed | It has a photo |
+| awaiting approval | It also has a title and a price |
+| approved | You approve it, which locks the price. It needs a category too |
+| exported | It's written to a file |
+| listed, sold, shipped | You say so |
+| failed | eBay rejected it. Fix it and approve again |
+| ended | You ended the listing. Approve it to list again |
+| archived | You're not selling it |
+
+Editing an approved item sends it back for approval.
+
+## Where to look
+
+**API: `apps/api/src/garage_ebay/`**
+
+| To change | Open |
+| --- | --- |
+| Fees, discount, market price | `services/pricing.py` |
+| Barcode checks, approval, allowed status moves | `services/items.py` |
+| What Claude is told, and which model | `services/claude.py` |
+| The background research job and retries | `services/research.py` |
+| The eBay file | `services/exports.py` |
+| Category search | `services/categories.py` |
+| Photo cleaning and storage | `services/photos.py` |
+| Tables | `models.py` |
+| What the API accepts and returns | `schemas.py` |
+| Web addresses | `routes/` |
+
+**Web: `apps/web/`**
+
+| To change | Open |
+| --- | --- |
+| A screen | `app/` (one folder per page) |
+| A part of a screen | `components/` |
+| Buttons, cards, fields | `components/ui.tsx` |
+| Status names and labels | `lib/items.ts` |
+| Calls to the API | `lib/api.ts` |
+
+## What happens when you add a photo
+
+1. `routes/photos.py` checks the upload. `services/photos.py` shrinks it and strips its metadata.
+2. For the first photo, the reply goes out straight away and research starts in the background.
+3. `services/research.py` looks up the barcode, then sends the photo and facts to Claude.
+4. Claude searches the web and returns a title, description, category and comparable listings.
+5. `services/pricing.py` takes the middle price of the good matches. Fewer than 3 is marked low confidence.
+6. The Items page refreshes every 5 seconds and shows the result.
+
+If something fails, the item shows why and you can try again. Failed attempts don't use up a retry, but Anthropic may still charge for them.
+
+## Choices worth knowing
+
+- **Claude picks comparables; Python does the maths.** Prices are repeatable and easy to check.
+- **Research runs inside the API** instead of a separate queue. It's simpler, and a job lost to a restart is marked failed.
+- **Exports are stored as sent,** so "Download again" always gives the same file.
+- **`data/draft-header.csv` is eBay's own header,** byte for byte. A test fails if it changes.
+- **`data/categories.csv.gz` is eBay's US category list** from June 2026. Replace it when eBay publishes a new one.
+
+See [apps/api/README.md](apps/api/README.md) for tests, checks and database changes.

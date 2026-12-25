@@ -1,12 +1,75 @@
 # garage-ebay
 
-A web app that turns a boxed item into an eBay listing: scan the barcode, snap a photo, review the proposed price, approve.
+Turns boxed items into eBay listings. Scan the barcode, snap a photo, and Claude identifies the item, finds the going price and writes the listing. You approve, download one file, and upload it to eBay.
 
-**Stack:** Next.js, FastAPI, Celery + Redis, Postgres, Cloudflare R2.
+It runs on your computer. It never logs in to eBay or posts anything for you.
 
-## Repo layout
+## Start it
 
-- `apps/api/`: FastAPI back end. Setup and commands in [its README](apps/api/README.md).
-- `docker-compose.yml`: local Postgres for development and tests.
+You need Docker, [uv](https://docs.astral.sh/uv/), Node 24 and [pnpm](https://pnpm.io/).
 
-Status: step 1 done (scan a barcode, save an item). No eBay, web app or background jobs yet.
+```bash
+./start.sh
+```
+
+Open http://localhost:3000. Press Ctrl+C to stop. The database keeps running in Docker until you run `docker compose stop`.
+
+### Turn on AI pricing
+
+Without a key everything still works, but you type the details and prices yourself.
+
+1. Create a key in the [Claude Console](https://platform.claude.com/) and add some credit. This is separate from a claude.ai subscription.
+2. Put it in `apps/api/.env`, which git ignores:
+
+   ```text
+   ANTHROPIC_API_KEY=your-key
+   ```
+
+3. Restart the app.
+
+Expect very roughly $0.20 to $0.50 per item. That's an estimate, so check the Console after your first few and set a spending limit there.
+
+## Use it
+
+| Step | Where | What you do |
+| --- | --- | --- |
+| 1. Scan | Scan | Type, scan or photograph the barcode, then take a photo and tap the condition |
+| 2. Approve | Items | Check the price and category, change what you like, tick and approve |
+| 3. Export | Items | Press Export to download one file with everything you approved |
+| 4. Upload | [Seller Hub](https://www.ebay.com/sh/reports/uploads) | Upload the file, then check eBay's results for failed rows |
+| 5. Publish | [eBay drafts](https://www.ebay.com/sh/lst/drafts) | Add photos and anything eBay asks for, then publish |
+| 6. Track | Items | Mark it listed, sold and shipped |
+
+**Price** = the middle price of matching listings, minus your discount. The default discount is 20%. Change it in Settings, or per item.
+
+**You'd make** = the price minus estimated eBay fees and your label cost.
+
+### Good to know
+
+- Don't open and re-save the file in Excel. It can drop leading zeros from barcodes.
+- eBay's file only accepts New or Used. For open box and for parts, pick the condition on eBay.
+- The file can't carry photos, because eBay needs them on a public website.
+- An exported item can't be edited. If eBay rejects it, mark it rejected, fix it and approve it again.
+
+### Use it from your phone
+
+The app has no login, so only do this on your home Wi-Fi.
+
+Your phone opens `http://<your computer's address>:3000`. On a phone, use "Photo of barcode", because browsers only allow the live camera over HTTPS.
+
+On Windows with WSL, other devices usually can't reach the app at first. Mirrored networking should fix that, though this hasn't been tested here: add the lines below to `C:\Users\<you>\.wslconfig`, run `wsl --shutdown`, start again, and allow port 3000 through Windows Firewall.
+
+```text
+[wsl2]
+networkingMode=mirrored
+```
+
+## Your data
+
+- **Photos:** `apps/api/data/photos`. Location data is removed.
+- **Everything else:** Postgres, in a Docker volume. `docker compose down -v` deletes it for good.
+- **Sent out:** the barcode goes to UPCitemdb. Photos, barcode, condition and hints go to Anthropic when AI pricing is on.
+
+## The code
+
+Start with [ARCHITECTURE.md](ARCHITECTURE.md). Rules for contributors and AI agents are in [AGENTS.md](AGENTS.md).

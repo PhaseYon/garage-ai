@@ -1,6 +1,6 @@
 # garage-ebay API
 
-FastAPI back end: items, and later pricing, publishing and orders.
+FastAPI back end: items, photos, research, pricing and exports. For how it fits together, see [ARCHITECTURE.md](../../ARCHITECTURE.md).
 
 ## Setup
 
@@ -24,7 +24,8 @@ uv run alembic upgrade head
 
 | Command | What it does |
 | --- | --- |
-| `uv run fastapi dev` | API at http://localhost:8000, reloads on save. Try it at `/docs` |
+| `uv run fastapi dev` | API at http://localhost:8000, reloads on save. Try it at `/docs`. Saving a file interrupts running research |
+| `pnpm dev` (in `apps/web`) | Web app at http://localhost:3000, reloads on save |
 | `uv run pytest` | Tests, against a separate `garage_ebay_test` database |
 | `uv run ruff check .` | Lint |
 | `uv run ruff format .` | Format |
@@ -36,18 +37,3 @@ uv run alembic upgrade head
 2. `uv run alembic revision --autogenerate -m "what changed"` drafts a migration.
 3. Read the draft in `migrations/versions/` and fix anything it missed (renames, data changes).
 4. `uv run alembic upgrade head` applies it. `uv run alembic downgrade -1` undoes the last one.
-
-## Layout
-
-```text
-src/garage_ebay/
-├── main.py            FastAPI app
-├── config.py          settings from .env
-├── db.py              database connection, one session per request
-├── models.py          tables
-├── schemas.py         request and response shapes
-├── routes/            endpoints: check input, call a service, shape the response
-└── services/          business rules
-migrations/            Alembic migrations
-tests/
-```
