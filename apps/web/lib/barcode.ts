@@ -9,5 +9,5 @@ export async function decodeBarcode(image: Blob | ImageData): Promise<string | u
     formats: ["UPCA", "EAN13"],
     maxNumberOfSymbols: 1,
   });
-  return result?.text;
+  return result?.text.replace(/^0(?=\d{12}$)/, "");
 }

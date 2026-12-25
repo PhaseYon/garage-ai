@@ -1,6 +1,13 @@
 import Image from "next/image";
 import Link from "next/link";
-import { itemName, money, researchFailed, researchNote, STATUS_LABELS } from "@/lib/items";
+import {
+  itemName,
+  missingForApproval,
+  money,
+  researchFailed,
+  researchNote,
+  STATUS_LABELS,
+} from "@/lib/items";
 import type { Item } from "@/lib/types";
 
 export function Price({ item }: { item: Item }) {
@@ -25,6 +32,7 @@ export function ResearchNote({ item }: { item: Item }) {
 
 export function ItemSummary({ item }: { item: Item }) {
   const [photo] = item.photos;
+  const missing = item.status === "awaiting_approval" && missingForApproval(item);
   return (
     <Link href={`/items/${item.id}`} className="flex min-w-0 flex-1 gap-3 py-3">
       <span className="size-16 shrink-0 overflow-hidden rounded-lg bg-page">
@@ -41,6 +49,7 @@ export function ItemSummary({ item }: { item: Item }) {
       <span className="grid min-w-0 content-start text-sm">
         <span className="break-words text-base font-medium">{itemName(item)}</span>
         <span className="text-muted">{STATUS_LABELS[item.status]}</span>
+        {missing && <span className="text-muted">Needs {missing}</span>}
         <ResearchNote item={item} />
         {item.price && <Price item={item} />}
       </span>

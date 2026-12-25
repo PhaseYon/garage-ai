@@ -44,9 +44,13 @@ export const isEditable = (item: Item) =>
   isDraft(item) || isApprovable(item) || item.status === "approved";
 
 export const missingForApproval = (item: Item) =>
-  [!item.title && "a title", !item.category_id && "a category", !item.price && "a price"]
-    .filter(Boolean)
-    .join(", ");
+  new Intl.ListFormat("en").format(
+    [
+      !item.title && "a title",
+      !item.category_id && "a category",
+      !item.price && "a price",
+    ].filter((missing) => missing !== false),
+  );
 
 export const isBatchApprovable = (item: Item) =>
   item.status === "awaiting_approval" && !missingForApproval(item);

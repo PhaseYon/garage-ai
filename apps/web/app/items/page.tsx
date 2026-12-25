@@ -72,7 +72,7 @@ function Items() {
           ))}
       </div>
       {shown.length === 0 ? (
-        <p className="text-muted">Nothing here yet.</p>
+        <p className="text-muted">Nothing here.</p>
       ) : (
         <Card>
           {confident.length > 0 && (

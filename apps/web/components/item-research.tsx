@@ -8,6 +8,8 @@ import type { Comparable, Item } from "@/lib/types";
 import { ResearchNote } from "./item-summary";
 import { Button, Card, ErrorText, Field, inputClass, OutsideLink } from "./ui";
 
+const MAX_RUNS = 4;
+
 const isWebLink = (url: string) => /^https?:\/\//i.test(url);
 
 function Comparables({ comparables }: { comparables: Comparable[] }) {
@@ -17,7 +19,7 @@ function Comparables({ comparables }: { comparables: Comparable[] }) {
         <tr>
           <th className="py-2 font-medium">Listing</th>
           <th className="w-20 py-2 text-right font-medium">Price</th>
-          <th className="w-14 py-2 text-right font-medium">Used</th>
+          <th className="w-20 py-2 text-right font-medium">Counted</th>
         </tr>
       </thead>
       <tbody className="divide-y divide-line">
@@ -43,6 +45,7 @@ export function ItemResearch({ item, onChange }: { item: Item; onChange: (item: 
   const { busy, error, run } = useAction();
   const [hint, setHint] = useState("");
   const [clearDetails, setClearDetails] = useState(false);
+  const canRun = item.photos.length > 0 && item.price_runs.length < MAX_RUNS;
   const comparables = item.price_runs.at(-1)?.comparables ?? [];
 
   const retry = () =>
@@ -62,9 +65,16 @@ export function ItemResearch({ item, onChange }: { item: Item; onChange: (item: 
       <p className="empty:hidden">
         <ResearchNote item={item} />
       </p>
-      {researchFailed(item) && <p>Run it again below, or fill in the listing yourself.</p>}
+      {researchFailed(item) && (
+        <p>{canRun ? "Run it again, or fill in the listing yourself." : "Fill in the listing yourself."}</p>
+      )}
       {comparables.length > 0 && <Comparables comparables={comparables} />}
-      {isEditable(item) && (
+      {isEditable(item) && !canRun && (
+        <p className="text-muted">
+          {item.photos.length ? `All ${MAX_RUNS} runs are used.` : "Add a photo to start."}
+        </p>
+      )}
+      {isEditable(item) && canRun && (
         <form
           className="grid gap-3"
           onSubmit={(event) => {
