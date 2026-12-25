@@ -1,73 +1,19 @@
-# Local development and test services only. Never used for real data.
-# Start: `docker compose up -d db`  ·  Stop: `docker compose down` (data is kept)
-# Wipe all data: `docker compose down -v` (deletes the volume at the bottom)
-#
-# DEVELOPER NOTICE: the big-picture ideas behind this file
-# --------------------------------------------------------
-# Image. A packaged program plus everything it needs, ready to run (here: Postgres 18).
-#   Docker downloads it once and reuses it.
-# Container. A running copy of an image, isolated from the rest of your computer. Ours
-#   shows up as garage-ebay-db-1 in `docker compose ps`.
-# Docker Compose. This file: it describes containers ("services") and their settings, so
-#   one command starts them all, the same way on every machine.
-# Port. A numbered door into a program. Postgres listens on 5432 inside the container;
-#   publishing that port lets the app on your computer reach it at localhost:5432.
-# Volume. Storage that outlives the container: remove the container and the data stays;
-#   remove the volume and it's gone.
-# Healthcheck. A command Docker runs repeatedly to ask the program "are you ready?".
-# Why Docker for the database: the same version everywhere, nothing installed on your
-#   system, and a reset in seconds (unlike the Windows Postgres you had to stop).
-#
-# Comments sit below the line they describe. For a key with nested settings (db:,
-# environment:, ...), the comment is right under the key, before its settings.
-
 services:
   db:
-    # What: the local Postgres database.
-    # Used for: development (garage_ebay) and tests (garage_ebay_test, made by the tests).
-    # Why: a container gives everyone the same database version, reset in seconds.
-
     image: postgres:18
-    # What: the official Postgres image, version 18.
-    # Used for: Docker downloads it once, then reuses it.
-    # Why: pinned to 18 so every machine runs the same major version.
-
     environment:
-      # What: the user, password and database the image creates on first start.
-      # Used for: matches DATABASE_URL in apps/api/.env.example.
-      # Why: a throwaway password is fine: the port below only accepts this computer.
       POSTGRES_USER: garage
       POSTGRES_PASSWORD: garage
       POSTGRES_DB: garage_ebay
-
     ports:
-      # What: makes the container's Postgres reachable from your computer.
-      # Used for: the app connects to localhost:5432.
-      # Why: bound to 127.0.0.1, so other devices on your network can't reach it.
-      # Syntax: "host_ip:host_port:container_port" -> "127.0.0.1:5432:5432".
       - "127.0.0.1:5432:5432"
-
     volumes:
-      # What: where the database files are stored.
-      # Used for: data survives restarts and container rebuilds.
-      # Why: without a volume, data lives inside the container and is lost when it's removed.
-      # Syntax: "volume_name:path_in_container". Postgres 18 images keep data under
-      #   /var/lib/postgresql.
       - db-data:/var/lib/postgresql
-
     healthcheck:
-      # What: Docker checks every 2 seconds whether Postgres is ready.
-      # Used for: `docker compose up --wait` waits for "healthy" before returning.
-      # Why: commands run right after startup won't fail while Postgres is still booting.
-      # Syntax: pg_isready = Postgres's own "are you accepting connections?" tool.
-      #   retries: 15 -> "unhealthy" after 15 failed checks in a row.
       test: ["CMD-SHELL", "pg_isready -U garage -d garage_ebay"]
       interval: 2s
       timeout: 3s
       retries: 15
 
 volumes:
-  # What: the named volume used above.
-  # Used for: Docker creates and manages it, outside the repo.
-  # Why: listing it here is how Compose knows to create it.
   db-data:

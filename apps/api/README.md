@@ -6,11 +6,18 @@ FastAPI back end: items, and later pricing, publishing and orders.
 
 Needs [uv](https://docs.astral.sh/uv/) and Docker. Run everything from `apps/api/` unless noted.
 
+From the repo root, start the local Postgres (dev and tests only):
+
 ```bash
-docker compose up -d db          # from the repo root: local Postgres (dev and tests only)
-cp .env.example .env             # local settings; .env is git-ignored
-uv sync                          # creates .venv and installs locked dependencies
-uv run alembic upgrade head      # creates the tables
+docker compose up -d db
+```
+
+Then, from `apps/api/`, create your git-ignored `.env`, install the locked dependencies and create the tables:
+
+```bash
+cp .env.example .env
+uv sync
+uv run alembic upgrade head
 ```
 
 ## Everyday commands

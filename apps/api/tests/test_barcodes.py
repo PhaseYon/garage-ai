@@ -1,37 +1,15 @@
-"""Barcode check-digit rules. Pure functions: no database needed.
-
-DEVELOPER NOTICE: the big-picture ideas behind this file
---------------------------------------------------------
-Pure function. Its output depends only on its input, with no database or network:
-is_valid_barcode("012345678905") is always True. The easiest tests to write and the
-fastest to run.
-
-Parametrize. @pytest.mark.parametrize runs one test once per listed value, so each
-barcode below is its own test case (and its own line in the results if it fails). The
-second value, `reason`, is only there to explain a failure.
-
-Syntax: @pytest.mark.parametrize("code", ["a", "b"]) -> the test runs twice, with code="a"
-then code="b". `assert x, reason` -> if x is false, the failure message shows reason.
-"""
-
 import pytest
-# What: the test framework.
-# Used for: @pytest.mark.parametrize below.
-# Why: one test function covers many barcodes, each reported separately.
 
 from garage_ebay.services.items import is_valid_barcode, same_product_codes
-# What: the barcode functions under test.
-# Used for: called directly, with no API or database.
-# Why: pure functions are fastest to test in isolation.
 
 
 @pytest.mark.parametrize(
     "code",
     [
-        "012345678905",  # UPC-A
-        "036000291452",  # UPC-A
-        "4006381333931",  # EAN-13
-        "0012345678905",  # the first UPC-A written as an EAN-13
+        "012345678905",
+        "036000291452",
+        "4006381333931",
+        "0012345678905",
     ],
 )
 def test_valid_barcodes(code: str) -> None:
@@ -49,7 +27,10 @@ def test_valid_barcodes(code: str) -> None:
         ("01234567890A", "letter"),
         ("012345 78905", "space inside"),
         ("-12345678905", "sign"),
-        ("０１２３４５６７８９０５", "full-width digits"),  # noqa: RUF001  # deliberately non-ASCII
+        (
+            "\uff10\uff11\uff12\uff13\uff14\uff15\uff16\uff17\uff18\uff19\uff10\uff15",
+            "full-width digits",
+        ),
     ],
 )
 def test_invalid_barcodes(code: str, reason: str) -> None:

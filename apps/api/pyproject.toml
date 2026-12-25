@@ -1,113 +1,45 @@
-# Project definition for the API: name, dependencies and tool settings, in one file.
-# Change dependencies with `uv add` / `uv remove`, which also update uv.lock (exact versions).
-#
-# DEVELOPER NOTICE: the big-picture ideas behind this file
-# --------------------------------------------------------
-# Package. Our code (src/garage_ebay/) bundled so Python can import it by name
-#   (`import garage_ebay`) from anywhere: the app, the tests, Alembic.
-# Dependency. Someone else's library our code uses, e.g. FastAPI. Listed here by name
-#   with a minimum version; uv downloads and installs them.
-# Lock file (uv.lock). The exact version of every library, including the libraries our
-#   libraries use. Committed, so every machine installs identical versions.
-# Virtual environment (.venv). A private folder of installed libraries for this project
-#   only, so other projects on your computer can't clash with it. Not committed.
-# Dev tools. Test runner (pytest), linter (Ruff: finds likely bugs and style problems),
-#   formatter (Ruff: rewrites spacing consistently), type checker (mypy: checks types
-#   match before the code runs). Needed while developing, never in production.
-# TOML format. [table] headers, then `key = value` lines; [tool.x] holds tool x's settings.
-#
-# Comments sit below what they describe: right under a [table] header, or under a value.
-
 [project]
-# What: the package's identity.
-# Used for: uv installs our code as the importable package `garage_ebay`.
-# Why: an installed package imports the same way in the app, tests and tools.
 name = "garage-ebay"
 version = "0.1.0"
 description = "API and workers for garage-ebay: scan a box, price it, list it on eBay."
 readme = "README.md"
-authors = [
-    { name = "PhaseYon", email = "122104297+PhaseYon@users.noreply.github.com" }
-]
+authors = [{ name = "PhaseYon", email = "122104297+PhaseYon@users.noreply.github.com" }]
 requires-python = ">=3.14"
-
 dependencies = [
-    "alembic>=1.20.1",  # database migrations
-    "fastapi[standard-no-fastapi-cloud-cli]>=0.165.0",  # web framework + server, minus the cloud-deploy tool
-    "psycopg[binary]>=3.3.9",  # Postgres driver; "binary" ships prebuilt, no compiler needed
-    "pydantic-settings>=2.16.3",  # reads settings from .env / environment
-    "sqlalchemy>=2.1.9",  # ORM: tables as Python classes
+    "alembic>=1.20.1",
+    "fastapi[standard-no-fastapi-cloud-cli]>=0.165.0",
+    "psycopg[binary]>=3.3.9",
+    "pydantic-settings>=2.16.3",
+    "sqlalchemy>=2.1.9",
 ]
-# What: libraries needed to run the app.
-# Used for: `uv sync` installs them into .venv.
-# Why: ">=" = minimum version; uv.lock pins the exact versions, so every install matches.
-# Syntax: "name[extra]" -> also install the package's optional extra parts.
 
 [build-system]
-# What: how our code is packaged.
-# Used for: turns src/garage_ebay/ into the installable package.
-# Why: uv_build is uv's own builder: fast and needs no extra config.
 requires = ["uv_build>=0.13.5,<0.14.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
-# What: libraries only needed while developing.
-# Used for: tests, linting, type checks; `uv sync` installs them locally.
-# Why: kept out of `dependencies`, so production installs stay small.
 dev = [
-    "httpx>=0.29.0",  # HTTP client used by FastAPI's TestClient
-    "mypy>=2.4.1",  # type checker
-    "pytest>=9.2.0",  # test runner
-    "ruff>=0.17.6",  # linter and formatter
+    "httpx>=0.29.0",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
 ]
 
 [tool.fastapi]
-# What: where the FastAPI app object is.
-# Used for: `uv run fastapi dev` finds it without arguments.
-# Why: our app isn't in a top-level main.py, where FastAPI looks by default.
-# Syntax: "package.module:variable" -> garage_ebay/main.py, variable `app`.
 entrypoint = "garage_ebay.main:app"
 
 [tool.pytest.ini_options]
-# What: pytest settings.
-# Used for: `uv run pytest` looks in tests/.
-# Why: --strict-markers turns a typo like @pytest.mark.paramterize into an error,
-#   instead of silently ignoring it.
 testpaths = ["tests"]
 addopts = ["--strict-markers"]
 
 [tool.ruff]
-# What: Ruff settings (linter and formatter).
-# Used for: `uv run ruff check .` and `uv run ruff format .`.
-# Why: line-length 100 fits two files side by side; target py314 suggests modern syntax.
 line-length = 100
 target-version = "py314"
 
 [tool.ruff.lint]
-# What: which groups of lint rules apply.
-# Used for: each code (E, F, ...) turns on a family of checks.
-# Why: catches bugs and inconsistencies, not just style.
-select = [
-    "E", "W",   # pycodestyle: basic style errors and warnings
-    "F",        # pyflakes: unused imports, undefined names
-    "B",        # likely bugs (bugbear)
-    "UP",       # modern syntax (pyupgrade)
-    "SIM",      # simplifications
-    "N",        # naming conventions
-    "RUF",      # ruff's own rules
-]
-# What: "I" (import sorting) is deliberately not in the list above.
-# Used for: our comments sit BELOW each import; the sorter assumes a comment belongs to
-#   the import under it, so its auto-fix would reattach every comment to the wrong import.
-# Why: readable comments matter more here. Keep imports ordered by hand instead:
-#   standard library, then installed packages, then garage_ebay, each group alphabetical.
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "N", "RUF"]
 
 [tool.mypy]
-# What: mypy settings (type checker).
-# Used for: `uv run mypy` checks the app and tests.
-# Why: strict = every function needs type hints and no silent "Any"; the pydantic
-#   plugin teaches mypy how Pydantic models and settings work.
-# Syntax: mypy_path = "src" -> where to find our package's source.
 strict = true
 plugins = ["pydantic.mypy"]
 packages = ["garage_ebay", "tests"]
