@@ -1,12 +1,12 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from garage_ebay.routes import exports, items, photos, preferences, research
+from garage_ebay.routes import categories, exports, items, photos, preferences, research
 from garage_ebay.services.items import ItemRuleError
 
 app = FastAPI(title="garage-ebay API")
 
-for module in (items, photos, research, exports, preferences):
+for module in (items, photos, research, exports, categories, preferences):
     app.include_router(module.router)
 
 

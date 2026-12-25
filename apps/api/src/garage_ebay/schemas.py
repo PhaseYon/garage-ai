@@ -127,6 +127,11 @@ class ExportRead(BaseModel):
     created_at: datetime
 
 
+class Category(BaseModel):
+    id: str
+    path: str
+
+
 class PreferencesModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
