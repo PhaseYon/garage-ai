@@ -1,5 +1,3 @@
-"""Item endpoints. Thin: they check input, call the service and shape the response."""
-
 import uuid
 from typing import Annotated
 
@@ -23,11 +21,6 @@ SessionDep = Annotated[Session, Depends(get_session)]
     responses={status.HTTP_409_CONFLICT: {"model": DuplicateWarning}},
 )
 def scan(body: ScanRequest, session: SessionDep) -> ItemRead | JSONResponse:
-    """Save a scanned box.
-
-    If an active item already has this barcode, nothing is saved and you get 409 with
-    the existing items. Send the scan again with `confirm_duplicate: true` to save it.
-    """
     result = item_service.scan_item(session, body.upc, confirm_duplicate=body.confirm_duplicate)
     if result.item is None:
         warning = DuplicateWarning(
@@ -46,7 +39,6 @@ def list_items(
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[ItemRead]:
-    """Items, newest first."""
     rows = item_service.list_items(session, limit=limit, offset=offset)
     return [ItemRead.model_validate(i) for i in rows]
 

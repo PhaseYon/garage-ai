@@ -1,5 +1,3 @@
-"""The item endpoints, end to end through the API against the test database."""
-
 import uuid
 
 import pytest
@@ -24,9 +22,6 @@ def scan(client: TestClient, upc: str, *, confirm: bool = False) -> dict[str, ob
     return body
 
 
-# --- scanning --------------------------------------------------------------------------
-
-
 def test_scan_saves_item_as_scanned(client: TestClient, session: Session) -> None:
     item = scan(client, UPC)
 
@@ -49,9 +44,6 @@ def test_scan_rejects_invalid_barcode_and_saves_nothing(
 
     assert response.status_code == 422
     assert count_items(session) == 0
-
-
-# --- duplicate warning -------------------------------------------------------------------
 
 
 def test_rescan_of_active_barcode_warns_and_saves_nothing(
@@ -107,9 +99,6 @@ def test_every_active_status_triggers_warning(
     session.commit()
 
     assert client.post("/items/scan", json={"upc": UPC}).status_code == 409
-
-
-# --- reading ------------------------------------------------------------------------------
 
 
 def test_get_item_by_id(client: TestClient) -> None:

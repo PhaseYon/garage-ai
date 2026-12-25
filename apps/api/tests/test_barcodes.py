@@ -1,5 +1,3 @@
-"""Barcode check-digit rules. Pure functions: no database needed."""
-
 import pytest
 
 from garage_ebay.services.items import is_valid_barcode, same_product_codes
@@ -8,10 +6,10 @@ from garage_ebay.services.items import is_valid_barcode, same_product_codes
 @pytest.mark.parametrize(
     "code",
     [
-        "012345678905",  # UPC-A
-        "036000291452",  # UPC-A
-        "4006381333931",  # EAN-13
-        "0012345678905",  # the first UPC-A written as an EAN-13
+        "012345678905",
+        "036000291452",
+        "4006381333931",
+        "0012345678905",
     ],
 )
 def test_valid_barcodes(code: str) -> None:
@@ -29,7 +27,10 @@ def test_valid_barcodes(code: str) -> None:
         ("01234567890A", "letter"),
         ("012345 78905", "space inside"),
         ("-12345678905", "sign"),
-        ("０１２３４５６７８９０５", "full-width digits"),  # noqa: RUF001  # deliberately non-ASCII
+        (
+            "\uff10\uff11\uff12\uff13\uff14\uff15\uff16\uff17\uff18\uff19\uff10\uff15",
+            "full-width digits",
+        ),
     ],
 )
 def test_invalid_barcodes(code: str, reason: str) -> None:

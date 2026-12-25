@@ -1,14 +1,11 @@
-# Local design doc
-/docs/design.md
+/docs/
 
-# Secrets
 .env
 .env.*
 !.env.example
 *.pem
 *.key
 
-# Python
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -21,7 +18,6 @@ venv/
 htmlcov/
 celerybeat-schedule*
 
-# Node / Next.js
 node_modules/
 .next/
 out/
@@ -33,12 +29,10 @@ yarn-error.log*
 pnpm-debug.log*
 .vercel/
 
-# Build and logs
 build/
 dist/
 *.log
 
-# Editors, OS, local tools
 .vscode/
 .idea/
 *.swp

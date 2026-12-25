@@ -1,4 +1,3 @@
-# Local development and test services only. Never used for real data.
 services:
   db:
     image: postgres:18

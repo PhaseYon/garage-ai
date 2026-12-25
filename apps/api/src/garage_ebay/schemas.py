@@ -1,5 +1,3 @@
-"""Request and response shapes for the API."""
-
 import uuid
 from datetime import datetime
 from decimal import Decimal
@@ -12,7 +10,6 @@ from garage_ebay.services.items import is_valid_barcode
 
 class ScanRequest(BaseModel):
     upc: str
-    # Set to true to save the scan even though an active item has the same barcode
     confirm_duplicate: bool = False
 
     @field_validator("upc")
@@ -41,7 +38,5 @@ class ItemRead(BaseModel):
 
 
 class DuplicateWarning(BaseModel):
-    """Returned with 409 when the barcode is already on an active item."""
-
     message: str
     existing_items: list[ItemRead]
