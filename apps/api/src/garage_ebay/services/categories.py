@@ -42,3 +42,11 @@ def search_categories(query: str, limit: int = 20) -> list[Category]:
         if wanted & path
     ]
     return [category for _, category in sorted(matches, key=itemgetter(0))[:limit]]
+
+
+def match_category(path: str) -> Category | None:
+    wanted, wanted_name = words(path), words(path.rpartition(" > ")[2])
+    fits = [row for row in category_words() if wanted <= row[1] and wanted_name <= row[2]]
+    exact = [row for row in fits if row[1:] == (wanted, wanted_name)]
+    best = exact or fits
+    return best[0][0] if len(best) == 1 else None

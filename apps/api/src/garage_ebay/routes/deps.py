@@ -9,7 +9,7 @@ from garage_ebay.models import Item
 from garage_ebay.schemas import ItemRead
 from garage_ebay.services import items as item_service
 
-SessionDep = Annotated[Session, Depends(get_session)]
+SessionDep = Annotated[Session, Depends(get_session, scope="function")]
 
 
 def find_item(item_id: uuid.UUID, session: SessionDep) -> Item:
