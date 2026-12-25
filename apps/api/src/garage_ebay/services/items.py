@@ -97,17 +97,26 @@ def refresh_draft_status(item: Item, preferences: Preferences) -> None:
         item.status = ItemStatus.PHOTOGRAPHED
 
 
-def update_item(session: Session, item: Item, changes: dict[str, Any]) -> None:
+def lock_editable(session: Session, item: Item) -> None:
+    session.refresh(item, with_for_update=True)
     if item.status not in EDITABLE_STATUSES:
         raise ItemRuleError(f"An item that is {item.status} can't be edited.")
-    if changes.keys() & {"market_price", "discount_percent"}:
-        item.final_price = None
-    for name, value in changes.items():
-        setattr(item, name, value)
+
+
+def save_edit(session: Session, item: Item) -> None:
     if item.status is ItemStatus.APPROVED:
         item.status = ItemStatus.AWAITING_APPROVAL
     refresh_draft_status(item, get_preferences(session))
     session.commit()
+
+
+def update_item(session: Session, item: Item, changes: dict[str, Any]) -> None:
+    lock_editable(session, item)
+    if changes.keys() & {"market_price", "discount_percent"}:
+        item.final_price = None
+    for name, value in changes.items():
+        setattr(item, name, value)
+    save_edit(session, item)
 
 
 def approve_items(session: Session, ids: Sequence[uuid.UUID]) -> Sequence[Item]:
