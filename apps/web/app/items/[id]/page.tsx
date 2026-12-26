@@ -1,53 +1,56 @@
 "use client";
 
-import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
-import { ItemForm } from "@/components/item-form";
+import { useParams } from "next/navigation";
+import { ArchiveButton, ItemDock } from "@/components/item-dock";
+import { ItemForm, useItemDraft } from "@/components/item-form";
 import { ItemPhotos } from "@/components/item-photos";
 import { ItemResearch } from "@/components/item-research";
-import { ItemStatus } from "@/components/item-status";
-import { StatusBadge } from "@/components/item-summary";
-import { ErrorText, linkClass } from "@/components/ui";
+import { BigNumber, Content, Dock, ErrorText, StatusText } from "@/components/ui";
 import { useApi } from "@/lib/hooks";
-import { itemName } from "@/lib/items";
+import { isEditable, itemName, money, priceLabel, STATUS_LABELS } from "@/lib/items";
 import type { Item } from "@/lib/types";
+
+function ItemDetail({ item, error, onChange }: { item: Item; error?: string; onChange: (item: Item) => void }) {
+  const draft = useItemDraft(item, onChange);
+  return (
+    <>
+      <Content className="lg:grid-cols-2 lg:grid-rows-[auto_auto_auto_1fr] lg:gap-x-16">
+        <header className="lg:col-span-2">
+          <ErrorText>{error}</ErrorText>
+          <h1 className="wrap-anywhere">{itemName(item)}</h1>
+          <p className="text-soft wrap-anywhere">
+            {STATUS_LABELS[item.status]} · {item.upc} ·{" "}
+            <span className="whitespace-nowrap">{item.sku}</span>
+          </p>
+          {item.price ? (
+            <div className="pt-4">
+              <BigNumber>{money(item.price)}</BigNumber>
+            </div>
+          ) : (
+            <p className="pt-4 text-2xl font-light text-soft">{priceLabel(item)}</p>
+          )}
+          {item.payout && <p>You’d make about {money(item.payout)} before shipping</p>}
+          <StatusText>{draft.changed && "Save to update the price."}</StatusText>
+        </header>
+        <ItemPhotos item={item} onChange={onChange} />
+        <ItemForm item={item} draft={draft} />
+        <ItemResearch item={item} onChange={onChange} />
+        {isEditable(item) && <ArchiveButton item={item} onChange={onChange} />}
+      </Content>
+      <ItemDock item={item} draft={draft} onChange={onChange} />
+    </>
+  );
+}
 
 export default function ItemPage() {
   const { id } = useParams<{ id: string }>();
-  const router = useRouter();
   const { data: item, error, update } = useApi<Item>(`/items/${id}`, { poll: true });
 
+  if (item) return <ItemDetail item={item} error={error} onChange={update} />;
   return (
     <>
-      <Link
-        href="/items"
-        className={`${linkClass} -my-3 flex min-h-11 w-fit items-center`}
-        onClick={(event) => {
-          if (window.history.length < 2) return;
-          event.preventDefault();
-          router.back();
-        }}
-      >
-        Back
-      </Link>
-      <ErrorText>{error}</ErrorText>
-      {item ? (
-        <>
-          <header className="grid gap-1">
-            <h1 className="break-words text-2xl font-bold">{itemName(item)}</h1>
-            <StatusBadge item={item} />
-            <p className="break-words font-mono text-sm text-muted">
-              {item.upc} · {item.sku}
-            </p>
-          </header>
-          <ItemPhotos item={item} onChange={update} />
-          <ItemForm item={item} onChange={update} />
-          <ItemResearch item={item} onChange={update} />
-          <ItemStatus item={item} onChange={update} />
-        </>
-      ) : (
-        !error && <p>Loading…</p>
-      )}
+      <Content>{error ? <ErrorText>{error}</ErrorText> : <StatusText>Loading…</StatusText>}</Content>
+      <Dock />
     </>
   );
 }

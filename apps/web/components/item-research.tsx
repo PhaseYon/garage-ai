@@ -3,10 +3,9 @@
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
-import { isEditable, money, researchFailed } from "@/lib/items";
+import { isEditable, money, researchFailed, researchNote } from "@/lib/items";
 import type { Comparable, Item } from "@/lib/types";
-import { ResearchNote } from "./item-summary";
-import { Button, Card, ErrorText, Field, inputClass, OutsideLink } from "./ui";
+import { Button, checkboxClass, ErrorText, Field, inputClass, OutsideLink, StatusText } from "./ui";
 
 const MAX_RUNS = 4;
 
@@ -14,30 +13,23 @@ const isWebLink = (url: string) => /^https?:\/\//i.test(url);
 
 function Comparables({ comparables }: { comparables: Comparable[] }) {
   return (
-    <table className="w-full table-fixed text-left text-sm">
-      <thead className="border-b border-line text-muted">
-        <tr>
-          <th className="py-2 font-medium">Listing</th>
-          <th className="w-20 py-2 text-right font-medium">Price</th>
-          <th className="w-20 py-2 text-right font-medium">Counted</th>
-        </tr>
-      </thead>
-      <tbody className="divide-y divide-line">
-        {comparables.map(({ title, url, source, total_price, used, reason }, index) => (
-          <tr key={index} className="align-top">
-            <td className="break-words py-2 pr-2">
-              {isWebLink(url) ? <OutsideLink href={url}>{title}</OutsideLink> : title}
-              <span className="block text-muted">
-                {source}
-                {reason && `: ${reason}`}
-              </span>
-            </td>
-            <td className="py-2 text-right tabular-nums">{money(total_price)}</td>
-            <td className="py-2 text-right">{used ? "Yes" : "No"}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <ul className="grid gap-6">
+      {comparables.map(({ title, url, source, total_price, used, reason }, index) => (
+        <li key={index} className="flex justify-between gap-4">
+          <span className="min-w-0 wrap-anywhere">
+            {isWebLink(url) ? <OutsideLink href={url}>{title}</OutsideLink> : title}
+            <span className="block text-soft">
+              {source}
+              {reason && `: ${reason}`}
+            </span>
+          </span>
+          <span className="shrink-0 text-right tabular-nums">
+            {money(total_price)}
+            <span className="block text-soft">{used ? "Counted" : "Not counted"}</span>
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -61,26 +53,25 @@ export function ItemResearch({ item, onChange }: { item: Item; onChange: (item: 
     });
 
   return (
-    <Card title="Price research">
-      <p className="empty:hidden">
-        <ResearchNote item={item} />
-      </p>
+    <section className="grid gap-4">
+      <h2>Price research</h2>
+      <StatusText>{researchNote(item)}</StatusText>
       {researchFailed(item) && (
         <p>{canRun ? "Run it again, or fill in the listing yourself." : "Fill in the listing yourself."}</p>
       )}
       {comparables.length > 0 && <Comparables comparables={comparables} />}
       {isEditable(item) && !canRun && (
-        <p className="text-muted">
+        <p className="text-soft">
           {item.photos.length ? `All ${MAX_RUNS} runs are used.` : "Add a photo to start."}
         </p>
       )}
       {isEditable(item) && canRun && (
         <details open={researchFailed(item)}>
-          <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-accent">
+          <summary className="flex min-h-12 cursor-pointer items-center underline underline-offset-4">
             Wrong price or product? Try again
           </summary>
           <form
-            className="grid gap-3 pt-2"
+            className="grid gap-6 pt-2"
             onSubmit={(event) => {
               event.preventDefault();
               void retry();
@@ -95,22 +86,22 @@ export function ItemResearch({ item, onChange }: { item: Item; onChange: (item: 
                 onChange={(event) => setHint(event.target.value)}
               />
             </Field>
-            <label className="flex min-h-11 items-center gap-3">
+            <label className="flex min-h-12 cursor-pointer items-center gap-4">
               <input
                 type="checkbox"
-                className="size-5 shrink-0 accent-accent"
+                className={checkboxClass}
                 checked={clearDetails}
                 onChange={(event) => setClearDetails(event.target.checked)}
               />
               Wrong product? Clear the title, description and category too
             </label>
             <Button type="submit" disabled={busy || item.research_state === "running"}>
-              Research again
+              {busy ? "Starting…" : "Research again"}
             </Button>
             <ErrorText>{error}</ErrorText>
           </form>
         </details>
       )}
-    </Card>
+    </section>
   );
 }

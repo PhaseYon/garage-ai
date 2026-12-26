@@ -46,7 +46,7 @@ export function CategoryField({
   };
 
   return (
-    <div className="grid gap-1">
+    <div className="grid gap-2">
       <Field label="Category" hint={path}>
         <input
           className={inputClass}
@@ -66,12 +66,12 @@ export function CategoryField({
             : "eBay has no category with this ID.")}
       </StatusText>
       {query && !!results?.length && (
-        <ul className="max-h-72 divide-y divide-line overflow-y-auto rounded-lg border border-line">
+        <ul className="max-h-72 overflow-y-auto rounded-lg bg-fill">
           {results.map((category) => (
             <li key={category.id}>
               <button
                 type="button"
-                className="min-h-11 w-full cursor-pointer px-3 py-2 text-left text-sm"
+                className="min-h-12 w-full cursor-pointer px-4 py-2 text-left"
                 onClick={() => type(category.id)}
               >
                 {category.path}

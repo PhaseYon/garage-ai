@@ -2,21 +2,38 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { decodeBarcode } from "@/lib/barcode";
+import { Step } from "./step";
 import { Button } from "./ui";
 
 const FRAME_MS = 120;
 const EMPTY_FRAMES_BEFORE_REPEAT = 5;
 
-const BLOCKED = "Camera access is blocked. Allow it in your browser settings, or take a photo instead.";
-const UNAVAILABLE = "The camera didn't start. Close other apps using it, or take a photo instead.";
+export type Say = { title: string; hint?: string };
+
+const BLOCKED: Say = {
+  title: "Camera is blocked",
+  hint: "Allow it in your browser settings, or take a photo of the barcode.",
+};
+const UNAVAILABLE: Say = {
+  title: "Camera didn’t start",
+  hint: "Close other apps using it, or take a photo of the barcode.",
+};
+const STARTING: Say = { title: "Starting camera…", hint: "Tap Allow if your browser asks" };
 
 interface CameraProps {
+  say: Say;
   ignore?: string;
   onCode: (code: string) => void;
-  onClose: (error?: string) => void;
+  onClose: (problem?: Say) => void;
 }
 
-export function Camera({ ignore, onCode, onClose }: CameraProps) {
+export function Aim({ className = "border-line" }: { className?: string }) {
+  return (
+    <div className={`absolute inset-x-[12%] top-[33%] h-[34%] rounded-lg border-2 ${className}`} />
+  );
+}
+
+export function Camera({ say, ignore, onCode, onClose }: CameraProps) {
   const video = useRef<HTMLVideoElement>(null);
   const [live, setLive] = useState(false);
   const report = useEffectEvent(onCode);
@@ -76,24 +93,25 @@ export function Camera({ ignore, onCode, onClose }: CameraProps) {
   }, []);
 
   return (
-    <div className="grid gap-3">
-      <div className="relative overflow-hidden rounded-xl bg-black">
-        <video
-          ref={video}
-          muted
-          playsInline
-          aria-label="Live camera. Point it at the barcode."
-          className="aspect-[4/3] w-full object-cover"
-        />
-        <p
-          role="status"
-          className="absolute inset-0 grid place-items-center p-6 text-center text-white empty:hidden"
-        >
-          {!live && "Starting the camera… Tap Allow if your browser asks."}
-        </p>
-        {live && <div className="absolute inset-x-[10%] inset-y-1/4 rounded-xl border-2 border-white" />}
-      </div>
-      <Button onClick={() => onClose()}>{live ? "Close camera" : "Cancel"}</Button>
-    </div>
+    <Step
+      {...(live ? say : STARTING)}
+      view={
+        <>
+          <video
+            ref={video}
+            muted
+            playsInline
+            aria-label="Live camera. Point it at the barcode."
+            className={`absolute inset-0 size-full object-cover ${live ? "" : "invisible"}`}
+          />
+          <Aim className={live ? "border-white" : undefined} />
+        </>
+      }
+      action={
+        <Button variant="idle" onClick={() => onClose()}>
+          {live ? "Close\ncamera" : "Cancel"}
+        </Button>
+      }
+    />
   );
 }

@@ -1,127 +1,49 @@
+import Link from "next/link";
 import type { ComponentProps, ReactNode } from "react";
-import { Icon } from "./icon";
 
-const BUTTON =
-  "inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2 text-center font-semibold disabled:cursor-default disabled:opacity-50 aria-pressed:bg-accent aria-pressed:text-on-accent";
+const DOT =
+  "grid size-32 shrink-0 cursor-pointer place-items-center whitespace-pre-line rounded-full px-2 text-center text-2xl/7 short:size-24 short:text-xl/6 disabled:cursor-default disabled:bg-fill disabled:text-soft has-disabled:bg-fill has-disabled:text-soft";
 
 const VARIANTS = {
-  primary: "bg-accent text-on-accent",
-  secondary: "bg-soft",
-  danger: "bg-danger/10 text-danger",
+  dot: `${DOT} bg-accent font-medium text-white`,
+  idle: `${DOT} bg-fill font-medium`,
+  choice: `${DOT} bg-fill`,
+  pill: "inline-flex min-h-12 w-fit cursor-pointer items-center justify-center rounded-full bg-fill px-6 disabled:cursor-default disabled:text-soft has-disabled:text-soft",
+  plain: "inline-grid min-h-12 min-w-12 cursor-pointer place-items-center text-soft disabled:cursor-default",
 };
 
-export const buttonClass = (variant: keyof typeof VARIANTS = "secondary") =>
-  `${BUTTON} ${VARIANTS[variant]}`;
+type Variant = keyof typeof VARIANTS;
 
 export const inputClass =
-  "min-h-12 w-full rounded-xl border border-line bg-page px-3 py-2 text-base font-normal disabled:opacity-60";
+  "min-h-12 w-full rounded-none border-b border-line bg-transparent py-2 text-ink placeholder:text-soft outline-none! focus:border-ink focus:shadow-[0_2px_0_var(--color-ink)] disabled:text-soft disabled:opacity-100";
 
-export const linkClass = "text-accent underline underline-offset-2";
+export const checkboxClass = "size-6 shrink-0 accent-ink";
+
+export const linkClass = "-my-3 inline-block py-3 underline underline-offset-4";
 
 export function Button({
-  variant,
+  variant = "pill",
   className = "",
   ...props
-}: ComponentProps<"button"> & { variant?: keyof typeof VARIANTS }) {
-  return <button type="button" className={`${buttonClass(variant)} ${className}`} {...props} />;
-}
-
-export function Card({ title, children }: { title?: string; children: ReactNode }) {
-  return (
-    <section className="grid grid-cols-1 gap-4 rounded-2xl border border-line bg-card p-4 sm:p-5">
-      {title && <h2 className="text-lg font-semibold">{title}</h2>}
-      {children}
-    </section>
-  );
-}
-
-const TONES = {
-  todo: "bg-warn/12 text-warn",
-  good: "bg-good/12 text-good",
-  bad: "bg-danger/12 text-danger",
-  quiet: "bg-soft text-muted",
-};
-
-export type Tone = keyof typeof TONES;
-
-export function Badge({ tone, children }: { tone: Tone; children: ReactNode }) {
-  return (
-    <span className={`w-fit rounded-full px-2.5 py-0.5 text-xs font-semibold ${TONES[tone]}`}>
-      {children}
-    </span>
-  );
-}
-
-export function ActionBar({ children }: { children: ReactNode }) {
-  return (
-    <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] -mx-4 grid gap-2 border-t border-line bg-card p-4 sm:bottom-0 sm:mx-0 sm:rounded-2xl sm:border">
-      {children}
-    </div>
-  );
-}
-
-export function Field({
-  label,
-  hint,
-  children,
-}: {
-  label: string;
-  hint?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <label className="grid content-start gap-1 font-medium">
-      {label}
-      {children}
-      {hint && <span className="text-sm font-normal text-muted">{hint}</span>}
-    </label>
-  );
-}
-
-export function ErrorText({ children }: { children?: ReactNode }) {
-  return children ? (
-    <p role="alert" className="break-words text-danger">
-      {children}
-    </p>
-  ) : null;
-}
-
-export function StatusText({ children }: { children?: ReactNode }) {
-  return (
-    <p role="status" className="text-muted empty:hidden">
-      {children}
-    </p>
-  );
-}
-
-export function OutsideLink({ href, children }: { href: string; children: ReactNode }) {
-  return (
-    <a href={href} target="_blank" rel="noopener noreferrer" className={linkClass}>
-      {children}
-    </a>
-  );
+}: ComponentProps<"button"> & { variant?: Variant }) {
+  return <button type="button" className={`${VARIANTS[variant]} ${className}`} {...props} />;
 }
 
 export function PhotoButton({
   label,
   onPick,
   useCamera = false,
-  className = "",
-  variant,
+  variant = "pill",
   disabled,
 }: {
   label: string;
   onPick: (photo: File) => void;
   useCamera?: boolean;
-  className?: string;
-  variant?: keyof typeof VARIANTS;
+  variant?: Variant;
   disabled?: boolean;
 }) {
   return (
-    <label
-      className={`${buttonClass(variant)} ${disabled ? "pointer-events-none opacity-50" : ""} ${className}`}
-    >
-      {useCamera && <Icon name="camera" />}
+    <label className={VARIANTS[variant]}>
       {label}
       <input
         type="file"
@@ -136,5 +58,104 @@ export function PhotoButton({
         }}
       />
     </label>
+  );
+}
+
+export function ScanLink({ className = "" }: { className?: string }) {
+  return (
+    <Link href="/scan" className={`${VARIANTS.dot} ${className}`}>
+      Scan
+    </Link>
+  );
+}
+
+export function Content({ className = "", children }: { className?: string; children: ReactNode }) {
+  return (
+    <div className={`grid flex-1 grid-cols-1 content-start gap-8 px-8 pb-8 md:p-0 ${className}`}>
+      {children}
+    </div>
+  );
+}
+
+export function Dock({
+  note,
+  under,
+  children = <ScanLink className="md:hidden" />,
+}: {
+  note?: ReactNode;
+  under?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="sticky bottom-0 grid justify-items-center gap-2 bg-white px-6 pb-[calc(0.5rem+env(safe-area-inset-bottom))] text-center md:top-12 md:bottom-auto md:p-0">
+      <div className="empty:hidden md:order-last">{note}</div>
+      {children && <div className="pt-2 md:pt-0">{children}</div>}
+      <div className="flex h-14 w-full *:flex-1 empty:md:hidden md:h-auto md:flex-col">{under}</div>
+    </div>
+  );
+}
+
+export function BigNumber({ children }: { children: string }) {
+  const widest = `${(100 / (children.length * 0.6)).toFixed(1)}cqi`;
+  return (
+    <div className="@container">
+      <p
+        className="-ml-1.5 whitespace-nowrap text-[min(var(--widest),5.5rem)] leading-24 font-light tracking-[-0.045em] tabular-nums md:-ml-2.5 md:text-[min(var(--widest),9rem)] md:leading-36"
+        style={{ "--widest": widest } as React.CSSProperties}
+      >
+        {children}
+      </p>
+    </div>
+  );
+}
+
+export function Message({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="m-auto px-8 text-center md:m-0 md:p-0 md:text-left">
+      <h2 className="text-2xl font-light">{title}</h2>
+      <p className="text-soft">{children}</p>
+    </div>
+  );
+}
+
+export function Field({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <label className="grid content-start text-soft">
+      {label}
+      {children}
+      {hint && <span className="pt-2">{hint}</span>}
+    </label>
+  );
+}
+
+export function ErrorText({ children }: { children?: ReactNode }) {
+  return children ? (
+    <p role="alert" className="font-medium wrap-anywhere">
+      {children}
+    </p>
+  ) : null;
+}
+
+export function StatusText({ children }: { children?: ReactNode }) {
+  return (
+    <p role="status" className="text-soft wrap-anywhere empty:hidden">
+      {children}
+    </p>
+  );
+}
+
+export function OutsideLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className={linkClass}>
+      {children}
+    </a>
   );
 }

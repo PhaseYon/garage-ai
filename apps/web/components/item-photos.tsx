@@ -5,7 +5,7 @@ import { api, uploadPhoto } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
 import { isEditable } from "@/lib/items";
 import type { Item } from "@/lib/types";
-import { Button, Card, ErrorText, PhotoButton } from "./ui";
+import { Button, ErrorText, PhotoButton } from "./ui";
 
 export function ItemPhotos({ item, onChange }: { item: Item; onChange: (item: Item) => void }) {
   const { busy, error, run } = useAction();
@@ -17,23 +17,23 @@ export function ItemPhotos({ item, onChange }: { item: Item; onChange: (item: It
   };
 
   return (
-    <Card title="Photos">
+    <div className="grid justify-items-start gap-4">
       {item.photos.length > 0 && (
-        <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4">
+        <ul className="grid w-full grid-cols-3 gap-4">
           {item.photos.map(({ id }, index) => (
-            <li key={id} className="grid gap-2">
+            <li key={id} className="grid">
               <a href={`/api/photos/${id}`} target="_blank" rel="noopener noreferrer">
                 <Image
                   src={`/api/photos/${id}`}
                   alt={`Photo ${index + 1}`}
                   width={320}
                   height={320}
-                  className="aspect-square w-full rounded-xl bg-soft object-cover"
+                  className="aspect-square w-full rounded-lg bg-fill object-cover"
                 />
               </a>
               {isEditable(item) && (
                 <Button
-                  variant="danger"
+                  variant="plain"
                   disabled={busy}
                   aria-label={`Delete photo ${index + 1}`}
                   onClick={() => remove(id)}
@@ -49,6 +49,6 @@ export function ItemPhotos({ item, onChange }: { item: Item; onChange: (item: It
         <PhotoButton label={busy ? "Working…" : "Add photo"} disabled={busy} onPick={add} />
       )}
       <ErrorText>{error}</ErrorText>
-    </Card>
+    </div>
   );
 }

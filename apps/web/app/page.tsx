@@ -1,131 +1,99 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { BarcodeInput } from "@/components/barcode-input";
-import { type Box, BoxDetails } from "@/components/box-details";
-import { ItemSummary } from "@/components/item-summary";
-import { Button, Card, ErrorText, linkClass } from "@/components/ui";
-import { api, ApiError, errorMessage, uploadPhoto } from "@/lib/api";
-import { useAction } from "@/lib/hooks";
+import { ItemRow } from "@/components/item-row";
+import { BigNumber, Button, Content, Dock, ErrorText, Message, ScanLink } from "@/components/ui";
+import { useAction, useApi } from "@/lib/hooks";
+import { isSold, isUnsold, payoutTotal, TASKS } from "@/lib/items";
 import type { Item } from "@/lib/types";
 
-const RECENT = 5;
+const RECENT = 3;
 
-type SavedBox = Box & { state: "saving" | "saved" | "failed"; error?: string };
+export default function HomePage() {
+  const { data: items, error, reload } = useApi<Item[]>("/items", { poll: true });
+  const retrying = useAction();
 
-async function saveBox({ item, condition, photo }: Box): Promise<void> {
-  if (condition !== item.condition) await api(`/items/${item.id}`, "PATCH", { condition });
-  if (photo) await uploadPhoto(item.id, photo);
-}
+  if (!items && error) {
+    return (
+      <>
+        <Message title="Can’t load your items">
+          Nothing is lost. Check that the app is running.
+        </Message>
+        <Dock>
+          <Button variant="dot" disabled={retrying.busy} onClick={() => retrying.run(reload)}>
+            {retrying.busy ? "Trying…" : "Try\nagain"}
+          </Button>
+        </Dock>
+      </>
+    );
+  }
 
-function existingItems(error: unknown): Item[] | undefined {
-  if (!(error instanceof ApiError)) return undefined;
-  return (error.body as { existing_items?: Item[] } | null)?.existing_items;
-}
+  if (items?.length === 0) {
+    return (
+      <>
+        <Message title="No boxes yet">Scan one to see what you’d make</Message>
+        <Dock>
+          <ScanLink />
+        </Dock>
+      </>
+    );
+  }
 
-export default function ScanPage() {
-  const scanning = useAction();
-  const [item, setItem] = useState<Item>();
-  const [duplicate, setDuplicate] = useState<{ code: string; items: Item[] }>();
-  const [boxes, setBoxes] = useState<SavedBox[]>([]);
-  const [cameraOn, setCameraOn] = useState(false);
-  const [lastCode, setLastCode] = useState<string>();
-
-  const scan = (code: string, confirmDuplicate = false) =>
-    scanning.run(async () => {
-      setLastCode(code);
-      try {
-        const body = { upc: code, confirm_duplicate: confirmDuplicate };
-        setItem(await api<Item>("/items/scan", "POST", body));
-        setDuplicate(undefined);
-      } catch (error) {
-        const items = existingItems(error);
-        if (!items) throw error;
-        setDuplicate({ code, items });
-      }
-    });
-
-  const save = async (box: Box) => {
-    const put = (saved: SavedBox) =>
-      setBoxes((current) =>
-        current.some((other) => other.item.id === box.item.id)
-          ? current.map((other) => (other.item.id === box.item.id ? saved : other))
-          : [saved, ...current],
-      );
-    put({ ...box, state: "saving" });
-    try {
-      await saveBox(box);
-      put({ ...box, state: "saved", photo: undefined });
-    } catch (error) {
-      put({ ...box, state: "failed", error: errorMessage(error) });
-    }
-  };
-
-  const finish = (box: Box) => {
-    setItem(undefined);
-    void save(box);
-  };
-
+  const sold = items?.filter(isSold) ?? [];
   return (
     <>
-      <h1 className="text-2xl font-bold">Scan a box</h1>
-      {item ? (
-        <BoxDetails item={item} onDone={finish} />
-      ) : duplicate ? (
-        <Card title="You already have this one">
-          {duplicate.items.map((existing) => (
-            <ItemSummary key={existing.id} item={existing} />
-          ))}
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="primary"
-              disabled={scanning.busy}
-              onClick={() => scan(duplicate.code, true)}
-            >
-              Add another
-            </Button>
-            <Button onClick={() => setDuplicate(undefined)}>Cancel</Button>
-          </div>
-        </Card>
-      ) : (
-        <Card>
-          <BarcodeInput
-            busy={scanning.busy}
-            cameraOn={cameraOn}
-            lastCode={lastCode}
-            onCameraChange={setCameraOn}
-            onCode={scan}
-          />
-        </Card>
-      )}
-      <ErrorText>{scanning.error}</ErrorText>
-      {boxes.length > 0 && (
-        <Card title={`Added this session: ${boxes.length}`}>
-          <ul className="divide-y divide-line">
-            {boxes
-              .filter((box, index) => box.state === "failed" || index < RECENT)
-              .map((box) => (
-                <li key={box.item.id} className="flex flex-wrap items-center gap-x-3">
-                  <Link
-                    href={`/items/${box.item.id}`}
-                    className={`${linkClass} flex min-h-11 items-center font-mono`}
-                  >
-                    {box.item.upc}
-                  </Link>
-                  {box.state === "failed" ? (
-                    <>
-                      <ErrorText>Not saved. {box.error}</ErrorText>
-                      <Button onClick={() => save(box)}>Try again</Button>
-                    </>
-                  ) : (
-                    <span className="text-muted">{box.state === "saving" ? "Saving…" : "Saved"}</span>
-                  )}
+      <Content className="gap-y-0 md:gap-y-10 lg:grid-cols-2 lg:gap-x-16">
+        {items ? (
+          <>
+            <div className="lg:col-span-2">
+              <ErrorText>{error}</ErrorText>
+              <BigNumber>{payoutTotal(items.filter(isUnsold))}</BigNumber>
+              <p>You’d make this, before shipping</p>
+              {sold.length > 0 && (
+                <p className="text-soft">
+                  {payoutTotal(sold)} from {sold.length} sold so far
+                </p>
+              )}
+            </div>
+            <ul className="py-6 md:py-0">
+              {TASKS.map(({ key, label, matches }) => ({
+                key,
+                label,
+                count: items.filter(matches).length,
+              }))
+                .filter(({ count }) => count > 0)
+                .map(({ key, label, count }) => (
+                  <li key={key}>
+                    <Link
+                      href={`/items?stage=${key}`}
+                      className="flex h-12 items-center gap-3 text-2xl font-light"
+                    >
+                      {label}
+                      <span className="text-soft tabular-nums">{count}</span>
+                    </Link>
+                  </li>
+                ))}
+            </ul>
+            <ul>
+              {items.slice(0, RECENT).map((item) => (
+                <li key={item.id}>
+                  <ItemRow item={item} />
                 </li>
               ))}
-          </ul>
-        </Card>
-      )}
+            </ul>
+          </>
+        ) : (
+          <div>
+            <div className="my-3 h-18 w-60 rounded-lg bg-fill" />
+            <p role="status" className="text-soft">
+              Loading your items…
+            </p>
+          </div>
+        )}
+      </Content>
+      <Dock>
+        <ScanLink />
+      </Dock>
     </>
   );
 }

@@ -1,4 +1,3 @@
-import type { Tone } from "@/components/ui";
 import type { Condition, Item, Status } from "./types";
 
 export const STATUS_LABELS: Record<Status, string> = {
@@ -13,20 +12,6 @@ export const STATUS_LABELS: Record<Status, string> = {
   ended: "Ended",
   failed: "eBay rejected",
   archived: "Archived",
-};
-
-export const STATUS_TONES: Record<Status, Tone> = {
-  scanned: "todo",
-  photographed: "todo",
-  awaiting_approval: "todo",
-  approved: "good",
-  exported: "good",
-  listed: "good",
-  sold: "good",
-  shipped: "quiet",
-  ended: "quiet",
-  failed: "bad",
-  archived: "quiet",
 };
 
 export const CONDITION_LABELS: Record<Condition, string> = {
@@ -51,7 +36,7 @@ export const NEXT_STATUSES: Partial<Record<Status, [Status, string][]>> = {
   sold: [["shipped", "Mark as shipped"]],
 };
 
-export const isDraft = ({ status }: Item) => DRAFTS.includes(status);
+const isDraft = ({ status }: Item) => DRAFTS.includes(status);
 
 export const isApprovable = ({ status }: Item) => APPROVABLE.includes(status);
 
@@ -88,9 +73,50 @@ export function researchNote(item: Item): string | null {
   }
 }
 
+const isResearching = (item: Item) => isDraft(item) && item.research_state === "running";
+
+export const priceLabel = (item: Item) =>
+  item.price ? money(item.price) : isResearching(item) ? "Pricing…" : "No price";
+
+const byStatus = (status: Status, label = STATUS_LABELS[status]) => ({
+  key: status as string,
+  label,
+  matches: (item: Item) => item.status === status,
+});
+
+export const TASKS = [
+  {
+    key: "to_finish",
+    label: "To finish",
+    matches: (item: Item) =>
+      ["scanned", "photographed"].includes(item.status) && !isResearching(item),
+  },
+  byStatus("awaiting_approval"),
+  byStatus("approved", "Ready to export"),
+  byStatus("sold", "To ship"),
+];
+
+export const FILTERS = [
+  { key: "all", label: "All", matches: (item: Item) => item.status !== "archived" },
+  ...TASKS,
+  { key: "research_failed", label: "Research failed", matches: researchFailed },
+  ...(Object.keys(STATUS_LABELS) as Status[])
+    .filter((status) => !TASKS.some(({ key }) => key === status))
+    .map((status) => byStatus(status)),
+];
+
+export const isSold = ({ status }: Item) => status === "sold" || status === "shipped";
+
+export const isUnsold = (item: Item) => !isSold(item) && item.status !== "archived";
+
+export function payoutTotal(items: Item[]): string {
+  const cents = items.reduce((sum, { payout }) => sum + Math.round(Number(payout ?? 0) * 100), 0);
+  return `$${Math.round(cents / 100).toLocaleString("en-US")}`;
+}
+
 export const itemName = (item: Item) => item.title ?? item.upc;
 
 export const money = (amount: string) =>
-  amount.startsWith("-") ? `-$${amount.slice(1)}` : `$${amount}`;
+  `${amount.startsWith("-") ? "-" : ""}$${amount.replace("-", "").replace(/\.00$/, "")}`;
 
 export const plural = (count: number, noun: string) => `${count} ${count === 1 ? noun : `${noun}s`}`;

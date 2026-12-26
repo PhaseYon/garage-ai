@@ -1,7 +1,7 @@
 "use client";
 
 import { type FormEvent, useState } from "react";
-import { Button, Card, ErrorText, Field, inputClass, StatusText } from "@/components/ui";
+import { Button, Content, Dock, ErrorText, Field, inputClass, StatusText } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import type { Preferences } from "@/lib/types";
@@ -23,11 +23,10 @@ export default function SettingsPage() {
 
   return (
     <>
-      <h1 className="text-2xl font-bold">Settings</h1>
-      <ErrorText>{error}</ErrorText>
-      {data && (
-        <Card>
-          <form className="grid gap-4" onSubmit={save} onChange={() => setSaved(false)}>
+      <Content>
+        <ErrorText>{error}</ErrorText>
+        {data ? (
+          <form id="settings" className="max-w-sm" onSubmit={save} onChange={() => setSaved(false)}>
             <Field
               label="Default discount (%)"
               hint="How far below the market price to list. You can change it per item."
@@ -36,17 +35,23 @@ export default function SettingsPage() {
                 name="discount_percent"
                 inputMode="numeric"
                 required
-                className={inputClass}
+                className={`${inputClass} text-2xl font-light`}
                 defaultValue={data.discount_percent}
               />
             </Field>
-            <Button type="submit" variant="primary" disabled={saving.busy}>
-              Save
-            </Button>
-            <StatusText>{saved && "Saved."}</StatusText>
-            <ErrorText>{saving.error}</ErrorText>
           </form>
-        </Card>
+        ) : (
+          !error && <StatusText>Loading…</StatusText>
+        )}
+      </Content>
+      {data ? (
+        <Dock note={<ErrorText>{saving.error}</ErrorText>}>
+          <Button variant="dot" type="submit" form="settings" disabled={saving.busy || saved}>
+            {saving.busy ? "Saving…" : saved ? "Saved" : "Save"}
+          </Button>
+        </Dock>
+      ) : (
+        <Dock />
       )}
     </>
   );

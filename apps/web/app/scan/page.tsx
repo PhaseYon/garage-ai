@@ -1,0 +1,90 @@
+"use client";
+
+import { useState } from "react";
+import { BarcodeInput, type ScanMode } from "@/components/barcode-input";
+import { BoxDetails } from "@/components/box-details";
+import { ItemRow } from "@/components/item-row";
+import { Step } from "@/components/step";
+import { Button } from "@/components/ui";
+import { api, ApiError } from "@/lib/api";
+import { type Box, saveBox, useBoxes } from "@/lib/boxes";
+import { useAction } from "@/lib/hooks";
+import type { Item } from "@/lib/types";
+
+const SAVED_TITLES = { saving: "Saving box…", saved: "Box saved", failed: "Box not saved" };
+
+function existingItems(error: unknown): Item[] | undefined {
+  if (!(error instanceof ApiError)) return undefined;
+  return (error.body as { existing_items?: Item[] } | null)?.existing_items;
+}
+
+export default function ScanPage() {
+  const scanning = useAction();
+  const boxes = useBoxes();
+  const [item, setItem] = useState<Item>();
+  const [duplicate, setDuplicate] = useState<{ code: string; items: Item[] }>();
+  const [mode, setMode] = useState<ScanMode>("ready");
+  const [lastCode, setLastCode] = useState<string>();
+  const [lastId, setLastId] = useState<string>();
+  const lastBox = boxes.find((box) => box.item.id === lastId);
+  const problem = scanning.error ? { title: "Box not added", hint: scanning.error } : undefined;
+
+  const scan = (code: string, confirmDuplicate = false) =>
+    scanning.run(async () => {
+      setLastCode(code);
+      try {
+        const body = { upc: code, confirm_duplicate: confirmDuplicate };
+        setItem(await api<Item>("/items/scan", "POST", body));
+        setDuplicate(undefined);
+      } catch (error) {
+        const items = existingItems(error);
+        if (!items) throw error;
+        setDuplicate({ code, items });
+      }
+    });
+
+  const finish = (box: Box) => {
+    setItem(undefined);
+    setLastId(box.item.id);
+    void saveBox(box);
+  };
+
+  if (item) return <BoxDetails item={item} onDone={finish} />;
+
+  if (duplicate) {
+    return (
+      <Step
+        title={problem?.title ?? "You already have this one"}
+        hint={problem?.hint ?? `Barcode ${duplicate.code}`}
+        action={
+          <Button variant="dot" disabled={scanning.busy} onClick={() => scan(duplicate.code, true)}>
+            {scanning.busy ? "Adding…" : "Add\nanother"}
+          </Button>
+        }
+        under={
+          <Button variant="plain" onClick={() => setDuplicate(undefined)}>
+            Cancel
+          </Button>
+        }
+      >
+        <div className="px-8 md:px-0">
+          {duplicate.items.map((existing) => (
+            <ItemRow key={existing.id} item={existing} detailed />
+          ))}
+        </div>
+      </Step>
+    );
+  }
+
+  return (
+    <BarcodeInput
+      mode={mode}
+      busy={scanning.busy}
+      problem={problem}
+      savedTitle={lastBox && SAVED_TITLES[lastBox.state]}
+      lastCode={lastCode}
+      onModeChange={setMode}
+      onCode={scan}
+    />
+  );
+}
