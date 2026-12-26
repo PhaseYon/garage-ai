@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useIsPhone } from "@/lib/hooks";
 import { CONDITION_LABELS } from "@/lib/items";
 import type { Condition, Item } from "@/lib/types";
 import { Button, Card, PhotoButton } from "./ui";
@@ -14,6 +15,7 @@ export interface Box {
 }
 
 export function BoxDetails({ item, onDone }: { item: Item; onDone: (box: Box) => void }) {
+  const isPhone = useIsPhone();
   const [photo, setPhoto] = useState<File>();
   const [condition, setCondition] = useState<Condition>();
 
@@ -30,12 +32,13 @@ export function BoxDetails({ item, onDone }: { item: Item; onDone: (box: Box) =>
     <Card title="Photo and condition">
       <p className="font-mono text-muted">{item.upc}</p>
       <PhotoButton
-        label={photo ? "Photo taken. Retake" : "Take the box photo"}
-        useCamera
+        label={photo ? "Photo added. Change it" : isPhone ? "Take a photo" : "Upload a photo"}
+        useCamera={isPhone}
         variant={photo ? "secondary" : "primary"}
+        className={photo ? "" : "min-h-24 text-lg"}
         onPick={pickPhoto}
       />
-      <div role="group" aria-label="Condition" className="grid grid-cols-2 gap-2">
+      <div role="group" aria-label="Condition" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {CONDITIONS.map(([value, label]) => (
           <Button
             key={value}

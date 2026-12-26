@@ -69,7 +69,7 @@ export default function ScanPage() {
 
   return (
     <>
-      <h1 className="text-2xl font-semibold">Scan a box</h1>
+      <h1 className="text-2xl font-bold">Scan a box</h1>
       {item ? (
         <BoxDetails item={item} onDone={finish} />
       ) : duplicate ? (
@@ -94,7 +94,7 @@ export default function ScanPage() {
             busy={scanning.busy}
             cameraOn={cameraOn}
             lastCode={lastCode}
-            onCameraToggle={() => setCameraOn(!cameraOn)}
+            onCameraChange={setCameraOn}
             onCode={scan}
           />
         </Card>

@@ -29,8 +29,8 @@ def asking_price(item: Item, preferences: Preferences) -> Decimal | None:
     return max(to_cents(item.market_price * (100 - discount) / 100), Decimal("0.99"))
 
 
-def payout(price: Decimal, label_cost: Decimal) -> Decimal:
+def payout_before_shipping(price: Decimal) -> Decimal:
     total = price * (1 + SALES_TAX_RATE)
     fee = min(total, FEE_CAP) * FEE_RATE + max(total - FEE_CAP, Decimal(0)) * FEE_RATE_ABOVE_CAP
     order_fee = Decimal("0.30") if total <= 10 else Decimal("0.40")
-    return to_cents(price - fee - order_fee - label_cost)
+    return to_cents(price - fee - order_fee)

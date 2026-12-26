@@ -2,37 +2,46 @@
 
 :root {
   color-scheme: light dark;
-  --page: #f5f6f4;
+  --page: #f4f4f6;
   --card: #ffffff;
-  --line: #d5d9d3;
-  --ink: #1b211d;
-  --muted: #59625c;
-  --accent: #1f6a4d;
+  --soft: #ececf0;
+  --line: #e0e0e6;
+  --ink: #17171c;
+  --muted: #5f5f6b;
+  --accent: #2f5bea;
   --on-accent: #ffffff;
-  --danger: #b3261e;
+  --good: #13713f;
+  --warn: #8f5200;
+  --danger: #c02626;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --page: #131715;
-    --card: #1c211e;
-    --line: #38403b;
-    --ink: #e8ece9;
-    --muted: #a0aaa3;
-    --accent: #7ccba6;
-    --on-accent: #0e2219;
-    --danger: #ff9a90;
+    --page: #0e0e11;
+    --card: #19191e;
+    --soft: #282830;
+    --line: #30303a;
+    --ink: #f1f1f4;
+    --muted: #a3a3b0;
+    --accent: #93b1ff;
+    --on-accent: #0c1a45;
+    --good: #6fd49a;
+    --warn: #f2b760;
+    --danger: #ff9b94;
   }
 }
 
 @theme inline {
   --color-page: var(--page);
   --color-card: var(--card);
+  --color-soft: var(--soft);
   --color-line: var(--line);
   --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-accent: var(--accent);
   --color-on-accent: var(--on-accent);
+  --color-good: var(--good);
+  --color-warn: var(--warn);
   --color-danger: var(--danger);
 }
 

@@ -141,4 +141,3 @@ class Preferences(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, default=1)
     discount_percent: Mapped[int] = mapped_column(default=20)
-    label_cost: Mapped[Decimal] = mapped_column(Numeric(6, 2), default=Decimal("8.00"))

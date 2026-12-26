@@ -68,5 +68,4 @@ export interface Export {
 
 export interface Preferences {
   discount_percent: number;
-  label_cost: string;
 }

@@ -1,3 +1,4 @@
+import type { Tone } from "@/components/ui";
 import type { Condition, Item, Status } from "./types";
 
 export const STATUS_LABELS: Record<Status, string> = {
@@ -12,6 +13,20 @@ export const STATUS_LABELS: Record<Status, string> = {
   ended: "Ended",
   failed: "eBay rejected",
   archived: "Archived",
+};
+
+export const STATUS_TONES: Record<Status, Tone> = {
+  scanned: "todo",
+  photographed: "todo",
+  awaiting_approval: "todo",
+  approved: "good",
+  exported: "good",
+  listed: "good",
+  sold: "good",
+  shipped: "quiet",
+  ended: "quiet",
+  failed: "bad",
+  archived: "quiet",
 };
 
 export const CONDITION_LABELS: Record<Condition, string> = {

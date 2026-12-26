@@ -69,6 +69,10 @@ export function useAction() {
 
 const neverChanges = () => () => {};
 
+export function useIsPhone() {
+  return useBrowserCheck(() => matchMedia("(pointer: coarse)").matches);
+}
+
 export function useBrowserCheck(check: () => boolean): boolean {
   return useSyncExternalStore(neverChanges, check, () => false);
 }

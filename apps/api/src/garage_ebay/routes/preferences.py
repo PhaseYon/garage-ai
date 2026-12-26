@@ -16,6 +16,5 @@ def read(session: SessionDep) -> PreferencesModel:
 def update(body: PreferencesModel, session: SessionDep) -> PreferencesModel:
     preferences = get_preferences(session)
     preferences.discount_percent = body.discount_percent
-    preferences.label_cost = body.label_cost
     session.commit()
     return body

@@ -2,7 +2,7 @@ from decimal import Decimal
 
 import pytest
 
-from garage_ebay.services.pricing import market_price, payout
+from garage_ebay.services.pricing import market_price, payout_before_shipping
 
 
 def test_market_price_is_the_middle_price() -> None:
@@ -12,7 +12,7 @@ def test_market_price_is_the_middle_price() -> None:
 
 @pytest.mark.parametrize(
     ("price", "expected"),
-    [("49.50", "33.96"), ("10.00", "0.16"), ("5.00", "-4.02"), ("10000.00", "8898.75")],
+    [("49.50", "41.96"), ("10.00", "8.16"), ("5.00", "3.98"), ("10000.00", "8906.75")],
 )
-def test_payout_after_fees_and_label(price: str, expected: str) -> None:
-    assert payout(Decimal(price), Decimal(8)) == Decimal(expected)
+def test_payout_after_fees(price: str, expected: str) -> None:
+    assert payout_before_shipping(Decimal(price)) == Decimal(expected)

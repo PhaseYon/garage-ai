@@ -23,7 +23,7 @@ export default function SettingsPage() {
 
   return (
     <>
-      <h1 className="text-2xl font-semibold">Settings</h1>
+      <h1 className="text-2xl font-bold">Settings</h1>
       <ErrorText>{error}</ErrorText>
       {data && (
         <Card>
@@ -38,15 +38,6 @@ export default function SettingsPage() {
                 required
                 className={inputClass}
                 defaultValue={data.discount_percent}
-              />
-            </Field>
-            <Field label="Shipping label cost ($)" hint="Used to work out what you'd make.">
-              <input
-                name="label_cost"
-                inputMode="decimal"
-                required
-                className={inputClass}
-                defaultValue={data.label_cost}
               />
             </Field>
             <Button type="submit" variant="primary" disabled={saving.busy}>

@@ -6,9 +6,10 @@ import "./globals.css";
 export const metadata: Metadata = { title: "Garage eBay" };
 
 export const viewport: Viewport = {
+  viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f5f6f4" },
-    { media: "(prefers-color-scheme: dark)", color: "#131715" },
+    { media: "(prefers-color-scheme: light)", color: "#f4f4f6" },
+    { media: "(prefers-color-scheme: dark)", color: "#0e0e11" },
   ],
 };
 
@@ -17,7 +18,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en">
       <body>
         <Nav />
-        <main className="mx-auto grid max-w-3xl grid-cols-1 gap-6 px-4 py-6">{children}</main>
+        <main className="mx-auto grid max-w-3xl grid-cols-1 gap-4 px-4 pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pb-6">{children}</main>
       </body>
     </html>
   );

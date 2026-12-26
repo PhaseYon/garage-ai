@@ -154,9 +154,9 @@ def test_price_follows_default_then_item_discount(client: TestClient, session: S
     url = f"/items/{ready_item(session).id}"
 
     assert client.get(url).json()["price"] == "49.60"
-    assert client.get(url).json()["payout"] == "34.05"
+    assert client.get(url).json()["payout"] == "42.05"
 
-    client.put("/preferences", json={"discount_percent": 30, "label_cost": "8.00"})
+    client.put("/preferences", json={"discount_percent": 30})
     assert client.get(url).json()["price"] == "43.40"
 
     assert client.patch(url, json={"discount_percent": 50}).json()["price"] == "31.00"
@@ -168,7 +168,7 @@ def test_approval_freezes_price_and_editing_undoes_it(client: TestClient, sessio
     item = ready_item(session)
 
     approved = client.post("/items/approve", json={"ids": [str(item.id)]}).json()[0]
-    client.put("/preferences", json={"discount_percent": 90, "label_cost": "8.00"})
+    client.put("/preferences", json={"discount_percent": 90})
 
     assert approved["status"] == "approved"
     assert client.get(f"/items/{item.id}").json()["price"] == "49.60"

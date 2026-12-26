@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from garage_ebay.models import Condition, Item, ItemStatus, Preferences, ResearchState
 from garage_ebay.services.items import is_valid_barcode
-from garage_ebay.services.pricing import asking_price, payout
+from garage_ebay.services.pricing import asking_price, payout_before_shipping
 
 Money = Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=2)]
 Percent = Annotated[int, Field(ge=0, le=90)]
@@ -110,7 +110,7 @@ class ItemRead(BaseModel):
         read = cls.model_validate(item)
         read.price = asking_price(item, preferences)
         if read.price is not None:
-            read.payout = payout(read.price, preferences.label_cost)
+            read.payout = payout_before_shipping(read.price)
         return read
 
 
@@ -136,4 +136,3 @@ class PreferencesModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     discount_percent: Percent
-    label_cost: Annotated[Decimal, Field(ge=0, max_digits=6, decimal_places=2)]

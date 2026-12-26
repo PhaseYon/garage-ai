@@ -37,7 +37,7 @@ export default function ExportsPage() {
 
   return (
     <>
-      <h1 className="text-2xl font-semibold">Exports</h1>
+      <h1 className="text-2xl font-bold">Exports</h1>
       <Card title="Upload to eBay">
         <ol className="grid list-decimal gap-2 pl-5">
           <li>

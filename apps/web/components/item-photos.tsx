@@ -19,7 +19,7 @@ export function ItemPhotos({ item, onChange }: { item: Item; onChange: (item: It
   return (
     <Card title="Photos">
       {item.photos.length > 0 && (
-        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4">
           {item.photos.map(({ id }, index) => (
             <li key={id} className="grid gap-2">
               <a href={`/api/photos/${id}`} target="_blank" rel="noopener noreferrer">
@@ -28,7 +28,7 @@ export function ItemPhotos({ item, onChange }: { item: Item; onChange: (item: It
                   alt={`Photo ${index + 1}`}
                   width={320}
                   height={320}
-                  className="aspect-square w-full rounded-lg bg-page object-contain"
+                  className="aspect-square w-full rounded-xl bg-soft object-cover"
                 />
               </a>
               {isEditable(item) && (

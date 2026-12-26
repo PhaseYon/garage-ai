@@ -33,7 +33,7 @@ Expect very roughly $0.20 to $0.50 per item. That's an estimate, so check the Co
 
 | Step | Where | What you do |
 | --- | --- | --- |
-| 1. Scan | Scan | Type, scan or photograph the barcode, then take a photo and tap the condition |
+| 1. Scan | Scan | On your phone, scan the barcode, take a photo and tap the condition. On a computer, type the barcode or use a USB scanner, and upload a photo |
 | 2. Approve | Items | Check the price and category, change what you like, tick and approve |
 | 3. Export | Items | Press Export to download one file with everything you approved |
 | 4. Upload | [Seller Hub](https://www.ebay.com/sh/reports/uploads) | Upload the file, then check eBay's results for failed rows |
@@ -42,7 +42,7 @@ Expect very roughly $0.20 to $0.50 per item. That's an estimate, so check the Co
 
 **Price** = the middle price of matching listings, minus your discount. The default discount is 20%. Change it in Settings, or per item.
 
-**You'd make** = the price minus estimated eBay fees and your label cost.
+**You'd make** = the price minus estimated eBay fees, before shipping. eBay prices the label from the box's weight, size and destination, so the app can't know it. If the buyer pays shipping, eBay also charges its fee on that amount.
 
 ### Good to know
 
@@ -55,7 +55,7 @@ Expect very roughly $0.20 to $0.50 per item. That's an estimate, so check the Co
 
 The app has no login, so only do this on your home Wi-Fi.
 
-Your phone opens `http://<your computer's address>:3000`. On a phone, use "Photo of barcode", because browsers only allow the live camera over HTTPS.
+Your phone opens `http://<your computer's address>:3000`. Use "Take a photo of the barcode". "Scan with camera" only appears over HTTPS, because browsers block the live camera without it.
 
 On Windows with WSL, other devices usually can't reach the app at first. Mirrored networking should fix that, though this hasn't been tested here: add the lines below to `C:\Users\<you>\.wslconfig`, run `wsl --shutdown`, start again, and allow port 3000 through Windows Firewall.
 

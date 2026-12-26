@@ -75,36 +75,41 @@ export function ItemResearch({ item, onChange }: { item: Item; onChange: (item: 
         </p>
       )}
       {isEditable(item) && canRun && (
-        <form
-          className="grid gap-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void retry();
-          }}
-        >
-          <Field label="Hint (optional)">
-            <input
-              className={inputClass}
-              maxLength={500}
-              placeholder="For example: 2019 edition, 500 pieces"
-              value={hint}
-              onChange={(event) => setHint(event.target.value)}
-            />
-          </Field>
-          <label className="flex min-h-11 items-center gap-3">
-            <input
-              type="checkbox"
-              className="size-5 shrink-0 accent-accent"
-              checked={clearDetails}
-              onChange={(event) => setClearDetails(event.target.checked)}
-            />
-            Wrong product? Clear the title, description and category too
-          </label>
-          <Button type="submit" disabled={busy || item.research_state === "running"}>
-            Research again
-          </Button>
-          <ErrorText>{error}</ErrorText>
-        </form>
+        <details open={researchFailed(item)}>
+          <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-accent">
+            Wrong price or product? Try again
+          </summary>
+          <form
+            className="grid gap-3 pt-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void retry();
+            }}
+          >
+            <Field label="Hint (optional)">
+              <input
+                className={inputClass}
+                maxLength={500}
+                placeholder="For example: 2019 edition, 500 pieces"
+                value={hint}
+                onChange={(event) => setHint(event.target.value)}
+              />
+            </Field>
+            <label className="flex min-h-11 items-center gap-3">
+              <input
+                type="checkbox"
+                className="size-5 shrink-0 accent-accent"
+                checked={clearDetails}
+                onChange={(event) => setClearDetails(event.target.checked)}
+              />
+              Wrong product? Clear the title, description and category too
+            </label>
+            <Button type="submit" disabled={busy || item.research_state === "running"}>
+              Research again
+            </Button>
+            <ErrorText>{error}</ErrorText>
+          </form>
+        </details>
       )}
     </Card>
   );

@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { ExportButton } from "@/components/export-button";
 import { ItemSummary } from "@/components/item-summary";
-import { Button, Card, ErrorText } from "@/components/ui";
+import { ActionBar, Button, Card, ErrorText } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { isBatchApprovable, itemName, plural, researchFailed, STATUS_LABELS } from "@/lib/items";
@@ -62,24 +62,31 @@ function Items() {
         count={items.filter((item) => item.status === "approved").length}
         onExported={reload}
       />
-      <div role="group" aria-label="Filter by stage" className="flex flex-wrap gap-2">
+      <div role="group" aria-label="Filter by stage" className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0">
         {filters
           .filter(({ key, count }) => count > 0 || key === "all" || key === stage)
           .map(({ key, label, count }) => (
-            <Button key={key} aria-pressed={key === current?.key} onClick={() => showStage(key)}>
+            <Button
+              key={key}
+              aria-pressed={key === current?.key}
+              className="shrink-0 text-sm"
+              onClick={() => showStage(key)}
+            >
               {label} {count}
             </Button>
           ))}
       </div>
       {shown.length === 0 ? (
-        <p className="text-muted">Nothing here.</p>
+        <Card>
+          <p className="text-muted">Nothing here yet. Boxes you scan show up here.</p>
+        </Card>
       ) : (
         <Card>
           {confident.length > 0 && (
             <label className="flex min-h-11 items-center gap-3 border-b border-line pb-3">
               <input
                 type="checkbox"
-                className="size-5 accent-accent"
+                className="size-5 shrink-0 accent-accent"
                 checked={allTicked}
                 onChange={() =>
                   setTicked(new Set(allTicked ? [] : confident.map((item) => item.id)))
@@ -98,7 +105,7 @@ function Items() {
                       <label className="-ml-3 flex w-11 items-center justify-center">
                         <input
                           type="checkbox"
-                          className="size-5 accent-accent"
+                          className="size-5 shrink-0 accent-accent"
                           aria-label={`Select ${itemName(item)}`}
                           checked={ticked.has(item.id)}
                           onChange={() => toggle(item.id)}
@@ -114,14 +121,14 @@ function Items() {
         </Card>
       )}
       {(selected.length > 0 || approving.error) && (
-        <div className="sticky bottom-0 -mx-4 grid gap-2 border-t border-line bg-page p-4">
+        <ActionBar>
           <ErrorText>{approving.error}</ErrorText>
           {selected.length > 0 && (
             <Button variant="primary" disabled={approving.busy} onClick={approve}>
               Approve {plural(selected.length, "item")}
             </Button>
           )}
-        </div>
+        </ActionBar>
       )}
     </>
   );
@@ -130,7 +137,7 @@ function Items() {
 export default function ItemsPage() {
   return (
     <>
-      <h1 className="text-2xl font-semibold">Items</h1>
+      <h1 className="text-2xl font-bold">Items</h1>
       <Suspense>
         <Items />
       </Suspense>
