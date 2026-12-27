@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from garage_ebay.models import ACTIVE_STATUSES, Item, ItemStatus, Preferences
@@ -80,9 +81,8 @@ def get_item(session: Session, item_id: uuid.UUID) -> Item | None:
 def get_preferences(session: Session) -> Preferences:
     preferences = session.get(Preferences, 1)
     if preferences is None:
-        preferences = Preferences(id=1)
-        session.add(preferences)
-        session.flush()
+        session.execute(insert(Preferences).values(id=1).on_conflict_do_nothing())
+        preferences = session.get_one(Preferences, 1)
     return preferences
 
 
