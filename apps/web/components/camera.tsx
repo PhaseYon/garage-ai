@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useEffectEvent, useRef, useState } from "react";
 import { decodeBarcode } from "@/lib/barcode";
+import { closeCamera, openCamera } from "@/lib/camera";
 import { Step } from "./step";
-import { Button } from "./ui";
 
 const FRAME_MS = 120;
 const EMPTY_FRAMES_BEFORE_REPEAT = 5;
@@ -12,19 +12,61 @@ export type Say = { title: string; hint?: string };
 
 const BLOCKED: Say = {
   title: "Camera is blocked",
-  hint: "Allow it in your browser settings, or take a photo of the barcode.",
+  hint: "Allow the camera in your browser settings, or take a photo of the barcode.",
 };
 const UNAVAILABLE: Say = {
   title: "Camera didn’t start",
-  hint: "Close other apps using it, or take a photo of the barcode.",
+  hint: "Close other apps using the camera, or take a photo of the barcode.",
 };
 const STARTING: Say = { title: "Starting camera…", hint: "Tap Allow if your browser asks" };
 
-interface CameraProps {
-  say: Say;
-  ignore?: string;
-  onCode: (code: string) => void;
-  onClose: (problem?: Say) => void;
+export function useLiveCamera(enabled: boolean, onFail: (problem: Say) => void) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [live, setLive] = useState(false);
+  const fail = useEffectEvent(onFail);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let stopped = false;
+    const start = async () => {
+      const stream = await openCamera();
+      if (stopped || !video.current) return;
+      video.current.srcObject = stream;
+      await video.current.play();
+      setLive(true);
+    };
+    start().catch((error: unknown) => {
+      if (stopped) return;
+      const blocked = error instanceof DOMException && error.name === "NotAllowedError";
+      fail(blocked ? BLOCKED : UNAVAILABLE);
+    });
+    return () => {
+      stopped = true;
+      closeCamera();
+    };
+  }, [enabled]);
+
+  return { video, live };
+}
+
+export function LiveVideo({
+  video,
+  live,
+  label,
+}: {
+  video: RefObject<HTMLVideoElement | null>;
+  live: boolean;
+  label: string;
+}) {
+  return (
+    <video
+      ref={video}
+      muted
+      playsInline
+      aria-label={label}
+      className={`absolute inset-0 size-full object-cover ${live ? "" : "invisible"}`}
+    />
+  );
 }
 
 export function Aim({ className = "border-line" }: { className?: string }) {
@@ -33,16 +75,23 @@ export function Aim({ className = "border-line" }: { className?: string }) {
   );
 }
 
-export function Camera({ say, ignore, onCode, onClose }: CameraProps) {
-  const video = useRef<HTMLVideoElement>(null);
-  const [live, setLive] = useState(false);
+interface CameraProps {
+  say: Say;
+  ignore?: string;
+  under: ReactNode;
+  onCode: (code: string) => void;
+  onFail: (problem: Say) => void;
+}
+
+export function Camera({ say, ignore, under, onCode, onFail }: CameraProps) {
+  const { video, live } = useLiveCamera(true, onFail);
   const report = useEffectEvent(onCode);
-  const close = useEffectEvent(onClose);
+  const fail = useEffectEvent(onFail);
   const firstIgnored = useEffectEvent(() => ignore);
 
   useEffect(() => {
+    if (!live) return;
     let stopped = false;
-    let stream: MediaStream | undefined;
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d", { willReadFrequently: true });
 
@@ -56,14 +105,6 @@ export function Camera({ say, ignore, onCode, onClose }: CameraProps) {
     };
 
     const scan = async () => {
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "environment", width: { ideal: 1280 } },
-      });
-      if (stopped || !video.current) return stop();
-      video.current.srcObject = stream;
-      await video.current.play();
-      setLive(true);
-
       let previous = firstIgnored();
       let emptyFrames = 0;
       while (!stopped) {
@@ -79,39 +120,24 @@ export function Camera({ say, ignore, onCode, onClose }: CameraProps) {
       }
     };
 
-    const stop = () => {
-      stopped = true;
-      stream?.getTracks().forEach((track) => track.stop());
-    };
-
-    scan().catch((error: unknown) => {
-      if (stopped) return;
-      const blocked = error instanceof DOMException && error.name === "NotAllowedError";
-      close(blocked ? BLOCKED : UNAVAILABLE);
+    scan().catch(() => {
+      if (!stopped) fail(UNAVAILABLE);
     });
-    return stop;
-  }, []);
+    return () => {
+      stopped = true;
+    };
+  }, [live, video]);
 
   return (
     <Step
       {...(live ? say : STARTING)}
       view={
         <>
-          <video
-            ref={video}
-            muted
-            playsInline
-            aria-label="Live camera. Point it at the barcode."
-            className={`absolute inset-0 size-full object-cover ${live ? "" : "invisible"}`}
-          />
+          <LiveVideo video={video} live={live} label="Live camera. Point it at the barcode." />
           <Aim className={live ? "border-white" : undefined} />
         </>
       }
-      action={
-        <Button variant="idle" onClick={() => onClose()}>
-          {live ? "Close\ncamera" : "Cancel"}
-        </Button>
-      }
+      under={under}
     />
   );
 }

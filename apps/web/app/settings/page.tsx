@@ -44,14 +44,12 @@ export default function SettingsPage() {
           !error && <StatusText>Loading…</StatusText>
         )}
       </Content>
-      {data ? (
+      {data && (
         <Dock note={<ErrorText>{saving.error}</ErrorText>}>
-          <Button variant="dot" type="submit" form="settings" disabled={saving.busy || saved}>
+          <Button variant="main" type="submit" form="settings" disabled={saving.busy || saved}>
             {saving.busy ? "Saving…" : saved ? "Saved" : "Save"}
           </Button>
         </Dock>
-      ) : (
-        <Dock />
       )}
     </>
   );

@@ -3,79 +3,99 @@
 import Image from "next/image";
 import { useEffect, useState } from "react";
 import type { Box } from "@/lib/boxes";
-import { useIsPhone } from "@/lib/hooks";
-import { CONDITION_LABELS } from "@/lib/items";
+import { canUseLiveCamera, takePhoto } from "@/lib/camera";
+import { useAction, useBrowserCheck, useIsPhone } from "@/lib/hooks";
 import type { Condition, Item } from "@/lib/types";
+import { LiveVideo, useLiveCamera } from "./camera";
+import { ConditionOptions } from "./condition-options";
 import { Icon } from "./icon";
 import { Step } from "./step";
 import { Button, PhotoButton } from "./ui";
 
-const CONDITIONS = Object.entries(CONDITION_LABELS) as [Condition, string][];
-
 export function BoxDetails({ item, onDone }: { item: Item; onDone: (box: Box) => void }) {
   const isPhone = useIsPhone();
+  const [condition, setCondition] = useState<Condition>("new");
   const [photo, setPhoto] = useState<{ file: File; url: string }>();
-  const [skipped, setSkipped] = useState(false);
-  const hint = `Barcode ${item.upc}`;
+  const [cameraFailed, setCameraFailed] = useState(false);
+  const shutter = useAction();
+  const liveCamera = useBrowserCheck(canUseLiveCamera) && isPhone && !cameraFailed;
+  const { video, live } = useLiveCamera(liveCamera, () => setCameraFailed(true));
 
   useEffect(() => () => URL.revokeObjectURL(photo?.url ?? ""), [photo]);
 
+  const done = () => onDone({ item, condition, photo: photo?.file });
+  const pick = (file: File) => setPhoto({ file, url: URL.createObjectURL(file) });
   const photoButton = (label: string, variant: "dot" | "plain") => (
     <PhotoButton
       label={label}
       useCamera={isPhone}
       variant={variant}
-      onPick={(file) => setPhoto({ file, url: URL.createObjectURL(file) })}
+      onPick={pick}
     />
   );
 
-  if (!photo && !skipped) {
-    return (
-      <Step
-        title={isPhone ? "Photograph the box" : "Add a photo of the box"}
-        hint={hint}
-        view={<Icon name="box" large />}
-        action={photoButton(isPhone ? "Take\nphoto" : "Upload\nphoto", "dot")}
-        under={
-          <Button variant="plain" onClick={() => setSkipped(true)}>
-            Skip photo
-          </Button>
-        }
-      />
-    );
-  }
-
   return (
     <Step
-      title="What condition?"
-      hint={hint}
+      title={photo ? "Looks good?" : isPhone ? "Photograph the box" : "Add a photo of the box"}
+      hint={shutter.error ?? `Barcode ${item.upc}`}
+      above={
+        <label className="flex items-center justify-center gap-3 pb-4 text-soft md:justify-start">
+          Type
+          <select
+            className="min-h-12 cursor-pointer rounded-full bg-fill px-5 text-ink"
+            value={condition}
+            onChange={(event) => setCondition(event.target.value as Condition)}
+          >
+            <ConditionOptions />
+          </select>
+        </label>
+      }
       view={
+        <>
+          {liveCamera ? (
+            <LiveVideo video={video} live={live} label="Live camera. Point it at the box." />
+          ) : (
+            <Icon name="box" large />
+          )}
+          {photo && (
+            <Image src={photo.url} alt="Photo of the box" fill unoptimized className="bg-fill object-cover md:object-contain" />
+          )}
+        </>
+      }
+      action={
         photo ? (
-          <Image src={photo.url} alt="Photo of the box" fill unoptimized className="object-cover md:object-contain" />
+          <Button variant="dot" onClick={done}>
+            Next
+          </Button>
+        ) : liveCamera ? (
+          <Button
+            variant="dot"
+            disabled={!live || shutter.busy}
+            onClick={() =>
+              shutter.run(async () => {
+                if (video.current) pick(await takePhoto(video.current));
+              })
+            }
+          >
+            {"Take\nphoto"}
+          </Button>
         ) : (
-          <Icon name="box" large />
+          photoButton(isPhone ? "Take\nphoto" : "Upload\nphoto", "dot")
         )
       }
-      under={photoButton(
-        `${photo ? (isPhone ? "Retake" : "Change") : isPhone ? "Take" : "Upload"} photo`,
-        "plain",
-      )}
-    >
-      <div
-        role="group"
-        aria-label="Condition"
-        className="mx-auto grid w-76 grid-cols-2 justify-items-center gap-4 pb-2 md:mx-0 md:w-auto md:grid-cols-[repeat(4,8rem)]"
-      >
-        {CONDITIONS.map(([value, label]) => (
-          <Button
-            key={value}
-            variant="choice"
-            onClick={() => onDone({ item, condition: value, photo: photo?.file })}
-          >
-            {label.replace(" ", "\n")}
+      under={
+        !photo ? (
+          <Button variant="plain" onClick={done}>
+            Skip photo
           </Button>
-        ))}
-      </div>
-    </Step>
+        ) : liveCamera ? (
+          <Button variant="plain" onClick={() => setPhoto(undefined)}>
+            Retake photo
+          </Button>
+        ) : (
+          photoButton(isPhone ? "Retake photo" : "Change photo", "plain")
+        )
+      }
+    />
   );
 }

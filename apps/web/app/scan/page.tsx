@@ -23,7 +23,7 @@ export default function ScanPage() {
   const boxes = useBoxes();
   const [item, setItem] = useState<Item>();
   const [duplicate, setDuplicate] = useState<{ code: string; items: Item[] }>();
-  const [mode, setMode] = useState<ScanMode>("ready");
+  const [mode, setMode] = useState<ScanMode>("camera");
   const [lastCode, setLastCode] = useState<string>();
   const [lastId, setLastId] = useState<string>();
   const lastBox = boxes.find((box) => box.item.id === lastId);

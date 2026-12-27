@@ -9,21 +9,24 @@ export class ApiError extends Error {
   }
 }
 
-interface ValidationIssue {
-  loc: (string | number)[];
-  msg: string;
-}
+const INPUT_ERRORS: Record<string, string> = {
+  upc: "That barcode doesn’t look right. Check its 12 or 13 digits.",
+  item_id: "Item not found.",
+  title: "The title can have up to 80 characters.",
+  category_id: "Search for a category and pick one from the list.",
+  market_price: "Enter the market price as a number, like 24.99.",
+  discount_percent: "Enter the discount as a whole number from 0 to 90.",
+  final_price: "Enter your own price as a number, like 24.99.",
+};
 
 function readableDetail(body: unknown): string {
-  const detail = (body as { detail?: string | ValidationIssue[] } | null)?.detail;
+  const detail = (body as { detail?: string | { loc: (string | number)[] }[] } | null)?.detail;
   if (typeof detail === "string") return detail;
-  if (!Array.isArray(detail)) return "The API isn't responding. Check that it is running.";
-  return detail
-    .map(({ loc, msg }) => {
-      const field = String(loc.at(-1)).replaceAll("_", " ").replace("upc", "barcode");
-      return `${field.charAt(0).toUpperCase()}${field.slice(1)}: ${msg.replace("Value error, ", "")}`;
-    })
-    .join(". ");
+  if (!Array.isArray(detail)) return "The app isn’t responding. Check that it’s running.";
+  const errors = detail.map(
+    ({ loc }) => INPUT_ERRORS[String(loc.at(-1))] ?? "Check what you typed and try again.",
+  );
+  return [...new Set(errors)].join(" ");
 }
 
 export async function request(path: string, init?: RequestInit): Promise<Response> {

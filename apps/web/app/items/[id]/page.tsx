@@ -2,10 +2,10 @@
 
 import { useParams } from "next/navigation";
 import { ArchiveButton, ItemDock } from "@/components/item-dock";
-import { ItemForm, useItemDraft } from "@/components/item-form";
+import { ItemForm, OwnPrice, useItemDraft } from "@/components/item-form";
 import { ItemPhotos } from "@/components/item-photos";
 import { ItemResearch } from "@/components/item-research";
-import { BigNumber, Content, Dock, ErrorText, StatusText } from "@/components/ui";
+import { BigNumber, Content, ErrorText, StatusText } from "@/components/ui";
 import { useApi } from "@/lib/hooks";
 import { isEditable, itemName, money, priceLabel, STATUS_LABELS } from "@/lib/items";
 import type { Item } from "@/lib/types";
@@ -30,7 +30,10 @@ function ItemDetail({ item, error, onChange }: { item: Item; error?: string; onC
             <p className="pt-4 text-2xl font-light text-soft">{priceLabel(item)}</p>
           )}
           {item.payout && <p>You’d make about {money(item.payout)} before shipping</p>}
-          <StatusText>{draft.changed && "Save to update the price."}</StatusText>
+          <StatusText>{draft.changed && "Not saved yet."}</StatusText>
+          <div className="max-w-sm pt-6">
+            <OwnPrice item={item} draft={draft} />
+          </div>
         </header>
         <ItemPhotos item={item} onChange={onChange} />
         <ItemForm item={item} draft={draft} />
@@ -48,9 +51,6 @@ export default function ItemPage() {
 
   if (item) return <ItemDetail item={item} error={error} onChange={update} />;
   return (
-    <>
-      <Content>{error ? <ErrorText>{error}</ErrorText> : <StatusText>Loading…</StatusText>}</Content>
-      <Dock />
-    </>
+    <Content>{error ? <ErrorText>{error}</ErrorText> : <StatusText>Loading…</StatusText>}</Content>
   );
 }

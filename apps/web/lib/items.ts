@@ -76,7 +76,7 @@ export function researchNote(item: Item): string | null {
 const isResearching = (item: Item) => isDraft(item) && item.research_state === "running";
 
 export const priceLabel = (item: Item) =>
-  item.price ? money(item.price) : isResearching(item) ? "Pricing…" : "No price";
+  item.price ? money(item.price) : isResearching(item) ? "Pricing…" : researchFailed(item) ? "Failed" : "No price";
 
 const byStatus = (status: Status, label = STATUS_LABELS[status]) => ({
   key: status as string,
@@ -84,7 +84,7 @@ const byStatus = (status: Status, label = STATUS_LABELS[status]) => ({
   matches: (item: Item) => item.status === status,
 });
 
-export const TASKS = [
+const TASKS = [
   {
     key: "to_finish",
     label: "To finish",
@@ -96,10 +96,20 @@ export const TASKS = [
   byStatus("sold", "To ship"),
 ];
 
+const ALL = {
+  key: "all",
+  label: "All items",
+  matches: (item: Item) => item.status !== "archived",
+};
+
+const FAILED = { key: "research_failed", label: "Research failed", matches: researchFailed };
+
+export const HOME_LINES = [...TASKS, FAILED, ALL];
+
 export const FILTERS = [
-  { key: "all", label: "All", matches: (item: Item) => item.status !== "archived" },
+  ALL,
   ...TASKS,
-  { key: "research_failed", label: "Research failed", matches: researchFailed },
+  FAILED,
   ...(Object.keys(STATUS_LABELS) as Status[])
     .filter((status) => !TASKS.some(({ key }) => key === status))
     .map((status) => byStatus(status)),

@@ -14,7 +14,7 @@ export const viewport: Viewport = { viewportFit: "cover", themeColor: "#ffffff" 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={ubuntuSans.className}>
-      <body className="relative mx-auto flex min-h-dvh max-w-6xl flex-col md:px-12">
+      <body className="relative mx-auto flex min-h-dvh max-w-6xl flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] md:px-12 md:pb-0">
         <Nav />
         <Heading />
         <FailedBoxes />

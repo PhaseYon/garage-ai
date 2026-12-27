@@ -9,6 +9,8 @@ import { Button, checkboxClass, ErrorText, Field, inputClass, OutsideLink, Statu
 
 const MAX_RUNS = 4;
 
+const summaryClass = "flex min-h-12 cursor-pointer items-center underline underline-offset-4";
+
 const isWebLink = (url: string) => /^https?:\/\//i.test(url);
 
 function Comparables({ comparables }: { comparables: Comparable[] }) {
@@ -38,7 +40,8 @@ export function ItemResearch({ item, onChange }: { item: Item; onChange: (item: 
   const [hint, setHint] = useState("");
   const [clearDetails, setClearDetails] = useState(false);
   const canRun = item.photos.length > 0 && item.price_runs.length < MAX_RUNS;
-  const comparables = item.price_runs.at(-1)?.comparables ?? [];
+  const [latest, ...earlier] = item.price_runs.toReversed();
+  const comparables = latest?.comparables ?? [];
 
   const retry = () =>
     run(async () => {
@@ -57,9 +60,28 @@ export function ItemResearch({ item, onChange }: { item: Item; onChange: (item: 
       <h2>Price research</h2>
       <StatusText>{researchNote(item)}</StatusText>
       {researchFailed(item) && (
-        <p>{canRun ? "Run it again, or fill in the listing yourself." : "Fill in the listing yourself."}</p>
+        <p>
+          {canRun ? "Run it again, or set" : "Set"} your own price at the top and fill in the listing.
+          {latest && " These are the listings from the last run that worked."}
+        </p>
       )}
       {comparables.length > 0 && <Comparables comparables={comparables} />}
+      {earlier.length > 0 && (
+        <details>
+          <summary className={summaryClass}>Earlier research ({earlier.length})</summary>
+          <ul className="grid gap-8 pt-2">
+            {earlier.map(({ id, market_price, hint: usedHint, comparables: listings }) => (
+              <li key={id} className="grid gap-4">
+                <p>
+                  {market_price ? `Market price ${money(market_price)}` : "No price found"}
+                  {usedHint && <span className="text-soft"> with the hint “{usedHint}”</span>}
+                </p>
+                <Comparables comparables={listings} />
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {isEditable(item) && !canRun && (
         <p className="text-soft">
           {item.photos.length ? `All ${MAX_RUNS} runs are used.` : "Add a photo to start."}
@@ -67,7 +89,7 @@ export function ItemResearch({ item, onChange }: { item: Item; onChange: (item: 
       )}
       {isEditable(item) && canRun && (
         <details open={researchFailed(item)}>
-          <summary className="flex min-h-12 cursor-pointer items-center underline underline-offset-4">
+          <summary className={summaryClass}>
             Wrong price or product? Try again
           </summary>
           <form

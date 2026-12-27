@@ -1,4 +1,3 @@
-import Link from "next/link";
 import type { ComponentProps, ReactNode } from "react";
 
 const DOT =
@@ -6,8 +5,7 @@ const DOT =
 
 const VARIANTS = {
   dot: `${DOT} bg-accent font-medium text-white`,
-  idle: `${DOT} bg-fill font-medium`,
-  choice: `${DOT} bg-fill`,
+  main: "min-h-14 w-full cursor-pointer rounded-full bg-accent px-6 text-xl font-medium text-white disabled:cursor-default disabled:bg-fill disabled:text-soft",
   pill: "inline-flex min-h-12 w-fit cursor-pointer items-center justify-center rounded-full bg-fill px-6 disabled:cursor-default disabled:text-soft has-disabled:text-soft",
   plain: "inline-grid min-h-12 min-w-12 cursor-pointer place-items-center text-soft disabled:cursor-default",
 };
@@ -61,14 +59,6 @@ export function PhotoButton({
   );
 }
 
-export function ScanLink({ className = "" }: { className?: string }) {
-  return (
-    <Link href="/scan" className={`${VARIANTS.dot} ${className}`}>
-      Scan
-    </Link>
-  );
-}
-
 export function Content({ className = "", children }: { className?: string; children: ReactNode }) {
   return (
     <div className={`grid flex-1 grid-cols-1 content-start gap-8 px-8 pb-8 md:p-0 ${className}`}>
@@ -80,17 +70,17 @@ export function Content({ className = "", children }: { className?: string; chil
 export function Dock({
   note,
   under,
-  children = <ScanLink className="md:hidden" />,
+  children,
 }: {
   note?: ReactNode;
   under?: ReactNode;
   children?: ReactNode;
 }) {
   return (
-    <div className="sticky bottom-0 grid justify-items-center gap-2 bg-white px-6 pb-[calc(0.5rem+env(safe-area-inset-bottom))] text-center md:top-12 md:bottom-auto md:p-0">
+    <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] grid justify-items-center gap-2 bg-white px-8 py-2 text-center md:top-12 md:bottom-auto md:p-0">
       <div className="empty:hidden md:order-last">{note}</div>
-      {children && <div className="pt-2 md:pt-0">{children}</div>}
-      <div className="flex h-14 w-full *:flex-1 empty:md:hidden md:h-auto md:flex-col">{under}</div>
+      <div className="flex w-full justify-center empty:hidden md:justify-start">{children}</div>
+      <div className="flex w-full *:flex-1 empty:hidden md:flex-col">{under}</div>
     </div>
   );
 }

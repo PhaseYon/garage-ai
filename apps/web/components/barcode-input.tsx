@@ -2,20 +2,19 @@
 
 import { useEffect, useRef, useState } from "react";
 import { decodeBarcode } from "@/lib/barcode";
+import { canUseLiveCamera } from "@/lib/camera";
 import { useAction, useBrowserCheck, useIsPhone } from "@/lib/hooks";
 import { Aim, Camera, type Say } from "./camera";
 import { Icon } from "./icon";
 import { Step } from "./step";
 import { Button, inputClass, PhotoButton } from "./ui";
 
-const canUseLiveCamera = () => window.isSecureContext && !!navigator.mediaDevices;
-
 const UNREADABLE: Say = {
   title: "No barcode found",
   hint: "Try again closer and straight on, or type it.",
 };
 
-export type ScanMode = "ready" | "camera" | "typing";
+export type ScanMode = "camera" | "typing";
 
 interface BarcodeInputProps {
   mode: ScanMode;
@@ -77,7 +76,7 @@ export function BarcodeInput({
 }: BarcodeInputProps) {
   const decoding = useAction();
   const [trouble, setTrouble] = useState<Say>();
-  const [cameraFailed, setCameraFailed] = useState(false);
+  const [cameraProblem, setCameraProblem] = useState<Say>();
   const isPhone = useIsPhone();
   const liveCamera = useBrowserCheck(canUseLiveCamera);
 
@@ -89,9 +88,9 @@ export function BarcodeInput({
       else setTrouble(UNREADABLE);
     });
 
-  const changeMode = (next: ScanMode, cameraTrouble?: Say) => {
-    setTrouble(cameraTrouble);
-    setCameraFailed(!!cameraTrouble);
+  const changeMode = (next: ScanMode) => {
+    setTrouble(undefined);
+    setCameraProblem(undefined);
     onModeChange(next);
   };
 
@@ -99,6 +98,7 @@ export function BarcodeInput({
     if (decoding.busy) return { title: "Reading barcode…" };
     if (busy) return { title: "Adding box…", hint: lastCode && `Barcode ${lastCode}` };
     if (decoding.error) return { title: "Can’t read photos", hint: decoding.error };
+    if (trouble) return trouble;
     if (problem) return problem;
     return { title: savedTitle ?? title, hint };
   };
@@ -112,7 +112,6 @@ export function BarcodeInput({
       onPick={decodePhoto}
     />
   );
-  const openCamera = () => changeMode("camera");
   const typeButton = (
     <Button variant="plain" onClick={() => changeMode("typing")}>
       Type barcode
@@ -135,8 +134,8 @@ export function BarcodeInput({
         }
         under={
           isPhone && (
-            <Button variant="plain" onClick={() => changeMode("ready")}>
-              Stop typing
+            <Button variant="plain" onClick={() => changeMode("camera")}>
+              Use camera
             </Button>
           )
         }
@@ -146,43 +145,38 @@ export function BarcodeInput({
     );
   }
 
-  if (mode === "camera" && liveCamera) {
+  if (liveCamera && !cameraProblem) {
     return (
       <Camera
         say={say(savedTitle ? "Now find the next barcode" : "Point the camera at its barcode")}
         ignore={lastCode}
+        under={
+          <>
+            {photoButton("plain")}
+            {typeButton}
+          </>
+        }
         onCode={onCode}
-        onClose={(cameraTrouble) => changeMode("ready", cameraTrouble)}
+        onFail={setCameraProblem}
       />
     );
   }
 
-  const readySay = say(
-    `${liveCamera ? "Point the camera at" : "Take a photo of"} ${savedTitle ? "the next" : "its"} barcode`,
-  );
-  const usePhoto = !liveCamera || cameraFailed;
-
   return (
     <Step
-      {...(decoding.busy || busy ? readySay : (trouble ?? readySay))}
-      view={cameraFailed ? <Icon name="noCamera" large /> : <Aim />}
-      action={
-        usePhoto ? (
-          photoButton("dot")
-        ) : (
-          <Button variant="dot" disabled={busy || decoding.busy} onClick={openCamera}>
-            {"Open\ncamera"}
-          </Button>
-        )
-      }
+      {...say(
+        cameraProblem?.hint ?? `Take a photo of ${savedTitle ? "the next" : "its"} barcode`,
+        cameraProblem?.title,
+      )}
+      view={cameraProblem ? <Icon name="noCamera" large /> : <Aim />}
+      action={photoButton("dot")}
       under={
         <>
-          {cameraFailed && (
-            <Button variant="plain" onClick={openCamera}>
+          {cameraProblem && (
+            <Button variant="plain" onClick={() => changeMode("camera")}>
               Try camera again
             </Button>
           )}
-          {!usePhoto && photoButton("plain")}
           {typeButton}
         </>
       }

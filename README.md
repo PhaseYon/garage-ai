@@ -31,13 +31,13 @@ Expect very roughly $0.20 to $0.50 per item. That's an estimate, so check the Co
 
 ## Use it
 
-Home shows what you'd make from everything unsold, what needs you next, and your latest boxes. The round blue button is always the next step.
+Home shows what you'd make from everything unsold, what needs you next, and your latest boxes. If research fails, Home says so, and you can always set your own price on the item.
 
 | Step | Where | What you do |
 | --- | --- | --- |
-| 1. Scan | Scan | On your phone, open the camera, scan the barcode, take a photo and tap the condition. On a computer, type the barcode or use a USB scanner, and upload a photo |
-| 2. Approve | Items | Open To approve. Check the price and category, change what you like, tick and approve |
-| 3. Export | Items | Open Ready to export, then press Export to download one file with everything you approved |
+| 1. Scan | Scan | On your phone, point the camera at the barcode, take a photo and tap Next. The type starts as New sealed; change it above the photo. On a computer, type the barcode or use a USB scanner, and upload a photo |
+| 2. Approve | Items | From Home, open To approve. Check the price and category, change what you like, tick and approve |
+| 3. Export | Items | From Home, open Ready to export, then press Export to download one file with everything you approved |
 | 4. Upload | [Seller Hub](https://www.ebay.com/sh/reports/uploads) | Upload the file, then check eBay's results for failed rows |
 | 5. Publish | [eBay drafts](https://www.ebay.com/sh/lst/drafts) | Add photos and anything eBay asks for, then publish |
 | 6. Track | Items | Mark it listed, sold and shipped |

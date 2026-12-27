@@ -51,11 +51,12 @@ Editing an approved item sends it back for approval.
 | --- | --- |
 | A screen | `app/` (one folder per page) |
 | A part of a screen | `components/` |
-| Buttons, fields, the big number, the round button's spot | `components/ui.tsx` |
+| Buttons, fields, the big number, the main button's spot | `components/ui.tsx` |
 | Colors, text sizes | `app/globals.css` |
 | The menu | `components/nav.tsx` |
-| Status names, Home's task lines, Items filters, totals | `lib/items.ts` |
+| Status names, Home's lines, Items filters, totals | `lib/items.ts` |
 | Saving boxes in the background, and retries | `lib/boxes.ts` |
+| The live camera, shared by the barcode and photo steps | `lib/camera.ts`, `components/camera.tsx` |
 | Calls to the API | `lib/api.ts` |
 
 ## What happens when you add a photo

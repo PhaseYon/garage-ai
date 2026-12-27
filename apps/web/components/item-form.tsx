@@ -3,9 +3,10 @@
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
-import { CONDITION_LABELS, isEditable } from "@/lib/items";
+import { isEditable } from "@/lib/items";
 import type { Item } from "@/lib/types";
 import { CategoryField } from "./category-field";
+import { ConditionOptions } from "./condition-options";
 import { Field, inputClass } from "./ui";
 
 const TITLE_LIMIT = 80;
@@ -42,9 +43,10 @@ export function useItemDraft(item: Item, onChange: (item: Item) => void) {
   const changed = FIELDS.filter((name) => value(name) !== saved(name));
 
   const save = async () => {
-    if (!changed.length) return;
-    const changes = Object.fromEntries(changed.map((name) => [name, value(name).trim() || null]));
-    onChange(await api<Item>(`/items/${item.id}`, "PATCH", changes));
+    if (changed.length) {
+      const changes = Object.fromEntries(changed.map((name) => [name, value(name).trim() || null]));
+      onChange(await api<Item>(`/items/${item.id}`, "PATCH", changes));
+    }
     setDraft((current) =>
       Object.fromEntries(
         Object.entries(current).filter(([name, text]) => text !== draft[name as FieldName]),
@@ -70,10 +72,27 @@ export function useItemDraft(item: Item, onChange: (item: Item) => void) {
   };
 }
 
+export function OwnPrice({ item, draft }: { item: Item; draft: ItemDraft }) {
+  return (
+    <Field
+      label="Your own price ($)"
+      hint={isEditable(item) && "Optional. Type a price here to set it yourself."}
+    >
+      <input
+        form="item"
+        inputMode="decimal"
+        disabled={!isEditable(item)}
+        {...draft.control("final_price")}
+      />
+    </Field>
+  );
+}
+
 export function ItemForm({ item, draft }: { item: Item; draft: ItemDraft }) {
   const { control, value, set } = draft;
   return (
     <form
+      id="item"
       className="lg:col-start-2 lg:row-span-3"
       onSubmit={(event) => {
         event.preventDefault();
@@ -89,9 +108,6 @@ export function ItemForm({ item, draft }: { item: Item; draft: ItemDraft }) {
             <input inputMode="numeric" {...control("discount_percent")} />
           </Field>
         </div>
-        <Field label="Your own price ($)" hint="Optional. Replaces the calculated price.">
-          <input inputMode="decimal" {...control("final_price")} />
-        </Field>
         <Field label="Title" hint={`${value("title").length}/${TITLE_LIMIT}`}>
           <input maxLength={TITLE_LIMIT} {...control("title")} />
         </Field>
@@ -107,11 +123,7 @@ export function ItemForm({ item, draft }: { item: Item; draft: ItemDraft }) {
           }
         >
           <select {...control("condition")}>
-            {Object.entries(CONDITION_LABELS).map(([condition, label]) => (
-              <option key={condition} value={condition}>
-                {label}
-              </option>
-            ))}
+            <ConditionOptions />
           </select>
         </Field>
         <button type="submit" hidden />

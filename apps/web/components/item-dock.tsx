@@ -49,10 +49,10 @@ function DraftDock({ item, draft }: { item: Item; draft: ItemDraft }) {
   const saveLabel = busy ? "Saving…" : "Save";
 
   if (!isApprovable(item)) {
-    if (!changed && !busy) return <Dock note={<ErrorText>{error}</ErrorText>} />;
+    if (!changed && !busy && !error) return null;
     return (
       <Dock note={<ErrorText>{error}</ErrorText>}>
-        <Button variant="dot" disabled={busy} onClick={save}>
+        <Button variant="main" disabled={busy} onClick={save}>
           {saveLabel}
         </Button>
       </Dock>
@@ -76,8 +76,8 @@ function DraftDock({ item, draft }: { item: Item; draft: ItemDraft }) {
         )
       }
     >
-      <Button variant="dot" disabled={busy || (!!missing && !changed)} onClick={approve}>
-        {busy ? "Saving…" : changed ? "Save and\napprove" : "Approve"}
+      <Button variant="main" disabled={busy || (!!missing && !changed)} onClick={approve}>
+        {busy ? "Saving…" : changed ? "Save and approve" : "Approve"}
       </Button>
     </Dock>
   );
@@ -88,7 +88,7 @@ export function ItemDock({ item, draft, onChange }: ItemProps & { draft: ItemDra
   if (isEditable(item)) return <DraftDock item={item} draft={draft} />;
 
   const [next, other] = NEXT_STATUSES[item.status] ?? [];
-  if (!next) return <Dock />;
+  if (!next) return null;
   return (
     <Dock
       note={<ErrorText>{error}</ErrorText>}
@@ -100,8 +100,8 @@ export function ItemDock({ item, draft, onChange }: ItemProps & { draft: ItemDra
         )
       }
     >
-      <Button variant="dot" disabled={busy} onClick={() => move(next[0])}>
-        {busy ? "Saving…" : next[1].replace("Mark as ", "Mark as\n")}
+      <Button variant="main" disabled={busy} onClick={() => move(next[0])}>
+        {busy ? "Saving…" : next[1]}
       </Button>
     </Dock>
   );

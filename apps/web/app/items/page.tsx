@@ -29,10 +29,7 @@ function Items() {
 
   if (!items) {
     return (
-      <>
-        <Content>{error ? <ErrorText>{error}</ErrorText> : <StatusText>Loading…</StatusText>}</Content>
-        <Dock />
-      </>
+      <Content>{error ? <ErrorText>{error}</ErrorText> : <StatusText>Loading…</StatusText>}</Content>
     );
   }
 
@@ -89,7 +86,7 @@ function Items() {
     });
 
   const mainButton = (label: string, busyLabel: string, onClick: () => void) => (
-    <Button variant="dot" disabled={action.busy} onClick={onClick}>
+    <Button variant="main" disabled={action.busy} onClick={onClick}>
       {action.busy ? busyLabel : label}
     </Button>
   );
@@ -160,12 +157,10 @@ function Items() {
         </ul>
       </Content>
       {selected.length > 0 ? (
-        <Dock>{mainButton(`Approve\n${plural(selected.length, "item")}`, "Saving…", approve)}</Dock>
+        <Dock>{mainButton(`Approve ${plural(selected.length, "item")}`, "Saving…", approve)}</Dock>
       ) : current?.key === "approved" && shown.length > 0 ? (
-        <Dock>{mainButton(`Export\n${plural(shown.length, "item")}`, "Making\nfile…", exportItems)}</Dock>
-      ) : (
-        <Dock />
-      )}
+        <Dock>{mainButton(`Export ${plural(shown.length, "item")}`, "Making file…", exportItems)}</Dock>
+      ) : null}
     </>
   );
 }
