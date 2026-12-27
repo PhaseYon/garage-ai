@@ -23,4 +23,6 @@ From `apps/api`: `uv run ruff check . ../demo && uv run ruff format --check . ..
 
 From `apps/web`: `pnpm lint && pnpm typecheck && pnpm build`
 
+After changing a screen, restart the test app, then from `apps/api`: `uv run --with playwright python ../demo/click_through.py`. It clicks through the whole app in about a minute and **deletes the test app's boxes**. The first time, run `uv run --with playwright playwright install firefox`.
+
 Test behavior that could really break, not every line.

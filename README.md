@@ -76,6 +76,14 @@ Open http://localhost:3100/phone. Click a box and the pretend phone scans it. "R
 
 The test app shows the same screens as the real app but has its own database and photos, so it can't touch your real items. Prices are made up, and nothing is sent to Claude or UPCitemdb. Both apps can run at the same time.
 
+To check that every screen still works, start the test app and run the click-through test. It deletes the boxes in the test app first.
+
+```bash
+cd apps/api
+uv run --with playwright playwright install firefox
+uv run --with playwright python ../demo/click_through.py
+```
+
 ## Your data
 
 - **Photos:** `apps/api/data/photos`. Location data is removed.

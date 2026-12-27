@@ -43,6 +43,11 @@ export default function ScanPage() {
       }
     });
 
+  const changeMode = (next: ScanMode) => {
+    scanning.clearError();
+    setMode(next);
+  };
+
   const finish = (box: Box) => {
     setItem(undefined);
     setLastId(box.item.id);
@@ -83,7 +88,7 @@ export default function ScanPage() {
       problem={problem}
       savedTitle={lastBox && SAVED_TITLES[lastBox.state]}
       lastCode={lastCode}
-      onModeChange={setMode}
+      onModeChange={changeMode}
       onCode={scan}
     />
   );
