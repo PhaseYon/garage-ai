@@ -54,7 +54,8 @@ Editing an approved item sends it back for approval.
 | Buttons, fields, the big number, the main button's spot | `components/ui.tsx` |
 | Colors, text sizes | `app/globals.css` |
 | The menu | `components/nav.tsx` |
-| Status names, Home's lines, Items filters, totals | `lib/items.ts` |
+| Status names, filters, sorting, totals | `lib/items.ts` |
+| Home's table and its Filter menu | `components/item-table.tsx`, `components/filter-menu.tsx` |
 | Saving boxes in the background, and retries | `lib/boxes.ts` |
 | The live camera, shared by the barcode and photo steps | `lib/camera.ts`, `components/camera.tsx` |
 | Calls to the API | `lib/api.ts` |
@@ -66,7 +67,7 @@ Editing an approved item sends it back for approval.
 3. `services/research.py` looks up the barcode, then sends the photo and facts to Claude.
 4. Claude searches the web and returns a title, description, category and comparable listings.
 5. `services/pricing.py` takes the middle price of the good matches. Fewer than 3 is marked low confidence.
-6. Home and Items refresh every 5 seconds and show the result.
+6. Home and the item page refresh every 5 seconds and show the result.
 
 If something fails, the item shows why and you can try again. Failed attempts don't use up a retry, but Anthropic may still charge for them.
 

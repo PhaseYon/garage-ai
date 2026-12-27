@@ -69,7 +69,7 @@ export default function ScanPage() {
       >
         <div className="px-8 md:px-0">
           {duplicate.items.map((existing) => (
-            <ItemRow key={existing.id} item={existing} detailed />
+            <ItemRow key={existing.id} item={existing} />
           ))}
         </div>
       </Step>

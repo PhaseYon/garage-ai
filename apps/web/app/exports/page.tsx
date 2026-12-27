@@ -46,8 +46,8 @@ export default function ExportsPage() {
         {exports?.length === 0 && (
           <p className="text-soft">
             None yet. Approve some items, then{" "}
-            <Link href="/items?stage=approved" className={linkClass}>
-              export them from Items
+            <Link href="/?show=approved" className={linkClass}>
+              export them from Home
             </Link>
             .
           </p>

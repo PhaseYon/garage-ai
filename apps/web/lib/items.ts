@@ -73,10 +73,31 @@ export function researchNote(item: Item): string | null {
   }
 }
 
-const isResearching = (item: Item) => isDraft(item) && item.research_state === "running";
+const isResearching = (item: Item) =>
+  isDraft(item) &&
+  (item.research_state === "running" ||
+    (item.research_state === "pending" && item.photos.length > 0));
+
+export function statusText(item: Item): string {
+  const missing = item.status === "awaiting_approval" && missingForApproval(item);
+  const note = researchNote(item)?.split(":")[0];
+  return [
+    !(note && item.status === "photographed") && STATUS_LABELS[item.status],
+    missing && `Needs ${missing}`,
+    note,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
 
 export const priceLabel = (item: Item) =>
-  item.price ? money(item.price) : isResearching(item) ? "Pricing…" : researchFailed(item) ? "Failed" : "No price";
+  item.price
+    ? money(item.price)
+    : isResearching(item)
+      ? "Pricing…"
+      : researchFailed(item)
+        ? "Failed"
+        : "No price";
 
 const byStatus = (status: Status, label = STATUS_LABELS[status]) => ({
   key: status as string,
@@ -84,36 +105,59 @@ const byStatus = (status: Status, label = STATUS_LABELS[status]) => ({
   matches: (item: Item) => item.status === status,
 });
 
-const TASKS = [
-  {
-    key: "to_finish",
-    label: "To finish",
-    matches: (item: Item) =>
-      ["scanned", "photographed"].includes(item.status) && !isResearching(item),
-  },
-  byStatus("awaiting_approval"),
-  byStatus("approved", "Ready to export"),
-  byStatus("sold", "To ship"),
-];
-
-const ALL = {
+export const ALL = {
   key: "all",
   label: "All items",
   matches: (item: Item) => item.status !== "archived",
 };
 
-const FAILED = { key: "research_failed", label: "Research failed", matches: researchFailed };
-
-export const HOME_LINES = [...TASKS, FAILED, ALL];
-
 export const FILTERS = [
   ALL,
-  ...TASKS,
-  FAILED,
-  ...(Object.keys(STATUS_LABELS) as Status[])
-    .filter((status) => !TASKS.some(({ key }) => key === status))
-    .map((status) => byStatus(status)),
+  byStatus("awaiting_approval"),
+  { key: "research_failed", label: "Research failed", matches: researchFailed },
+  byStatus("approved", "Ready to export"),
+  byStatus("sold", "To ship"),
+  { key: "researching", label: "Researching", matches: isResearching },
+  byStatus("scanned"),
+  {
+    ...byStatus("photographed"),
+    matches: (item: Item) =>
+      item.status === "photographed" && !isResearching(item) && !researchFailed(item),
+  },
+  byStatus("exported"),
+  byStatus("listed"),
+  byStatus("shipped"),
+  byStatus("ended"),
+  byStatus("failed"),
+  byStatus("archived"),
 ];
+
+const byPrice = (direction: 1 | -1) => (a: Item, b: Item) =>
+  a.price && b.price
+    ? direction * (Number(a.price) - Number(b.price))
+    : Number(!a.price) - Number(!b.price);
+
+export const NEWEST = {
+  key: "newest",
+  label: "Newest first",
+  compare: (a: Item, b: Item) => Date.parse(b.created_at) - Date.parse(a.created_at),
+};
+
+export const SORTS = [
+  NEWEST,
+  { key: "highest", label: "Highest price", compare: byPrice(-1) },
+  { key: "lowest", label: "Lowest price", compare: byPrice(1) },
+];
+
+const AGO = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+
+export function timeAgo(date: string): string {
+  const minutes = Math.floor((Date.now() - Date.parse(date)) / 60_000);
+  if (minutes < 1) return "Just now";
+  if (minutes < 60) return AGO.format(-minutes, "minute");
+  if (minutes < 24 * 60) return AGO.format(-Math.floor(minutes / 60), "hour");
+  return AGO.format(-Math.floor(minutes / (24 * 60)), "day");
+}
 
 export const isSold = ({ status }: Item) => status === "sold" || status === "shipped";
 
