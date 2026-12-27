@@ -61,7 +61,7 @@ Editing an approved item sends it back for approval.
 ## What happens when you add a photo
 
 1. `routes/photos.py` checks the upload. `services/photos.py` shrinks it and strips its metadata.
-2. For the first photo, the reply goes out straight away and research starts in the background.
+2. For the first photo, the reply goes out straight away and research starts in the background, as an async job on the event loop. It holds no thread while it waits for Claude; its short database steps run on threads.
 3. `services/research.py` looks up the barcode, then sends the photo and facts to Claude.
 4. Claude searches the web and returns a title, description, category and comparable listings.
 5. `services/pricing.py` takes the middle price of the good matches. Fewer than 3 is marked low confidence.

@@ -1,6 +1,7 @@
 import os
 from collections.abc import Iterator
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 from alembic import command
@@ -13,7 +14,7 @@ from garage_ebay.config import get_settings
 from garage_ebay.db import get_session
 from garage_ebay.main import app
 from garage_ebay.models import Item
-from garage_ebay.services import research
+from garage_ebay.services import claude, research
 
 API_DIR = Path(__file__).resolve().parents[1]
 
@@ -80,7 +81,8 @@ def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path))
-    monkeypatch.setattr(research, "lookup_product", lambda upc: None)
+    claude.get_client.cache_clear()
+    monkeypatch.setattr(research, "lookup_product", AsyncMock(return_value=None))
 
 
 @pytest.fixture

@@ -1,5 +1,6 @@
 import base64
 import json
+from functools import lru_cache
 
 import anthropic
 from anthropic.types.beta import (
@@ -67,9 +68,9 @@ class Draft(BaseModel):
     comparables: list[Comparable]
 
 
-def draft_listing(photos: list[bytes], facts: dict[str, str | None]) -> Draft:
+async def draft_listing(photos: list[bytes], facts: dict[str, str | None]) -> Draft:
     try:
-        return _parse(_ask(_connect(), photos, facts))
+        return _parse(await _ask(get_client(), photos, facts))
     except anthropic.CredentialsError as error:
         raise ResearchError(NO_CREDENTIALS) from error
     except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as error:
@@ -84,15 +85,16 @@ def draft_listing(photos: list[bytes], facts: dict[str, str | None]) -> Draft:
         raise ResearchError("Couldn't reach Anthropic. Check your internet connection.") from error
 
 
-def _connect() -> anthropic.Anthropic:
-    client = anthropic.Anthropic(api_key=get_settings().anthropic_api_key)
+@lru_cache
+def get_client() -> anthropic.AsyncAnthropic:
+    client = anthropic.AsyncAnthropic(api_key=get_settings().anthropic_api_key)
     if not (client.api_key or client.auth_token or client.credentials):
         raise ResearchError(NO_CREDENTIALS)
     return client
 
 
-def _ask(
-    client: anthropic.Anthropic, photos: list[bytes], facts: dict[str, str | None]
+async def _ask(
+    client: anthropic.AsyncAnthropic, photos: list[bytes], facts: dict[str, str | None]
 ) -> BetaMessage:
     content: list[BetaContentBlockParam] = [
         {
@@ -108,7 +110,7 @@ def _ask(
     content.append({"type": "text", "text": json.dumps(facts)})
     messages: list[BetaMessageParam] = [{"role": "user", "content": content}]
     for _ in range(MAX_REQUESTS):
-        with client.beta.messages.stream(
+        async with client.beta.messages.stream(
             model=MODEL,
             max_tokens=32000,
             thinking={"type": "adaptive"},
@@ -123,7 +125,7 @@ def _ask(
             tools=[WEB_SEARCH],
             messages=messages,
         ) as stream:
-            response = stream.get_final_message()
+            response = await stream.get_final_message()
         if response.stop_reason != "pause_turn":
             return response
         messages.append({"role": "assistant", "content": response.content})

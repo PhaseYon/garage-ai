@@ -1,6 +1,8 @@
+import asyncio
 import io
 import json
-from contextlib import nullcontext
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any
 
@@ -50,16 +52,19 @@ class FakeClaude:
         self.requests: list[dict[str, Any]] = []
         self.beta = SimpleNamespace(messages=self)
 
-    def stream(self, **request: Any) -> nullcontext[SimpleNamespace]:
+    @asynccontextmanager
+    async def stream(self, **request: Any) -> AsyncIterator[FakeClaude]:
         self.requests.append({**request, "messages": list(request["messages"])})
-        response = self.replies.pop(0)
-        return nullcontext(SimpleNamespace(get_final_message=lambda: response))
+        yield self
+
+    async def get_final_message(self) -> SimpleNamespace:
+        return self.replies.pop(0)
 
 
 @pytest.fixture
 def fake(monkeypatch: pytest.MonkeyPatch) -> FakeClaude:
     fake = FakeClaude()
-    monkeypatch.setattr(anthropic, "Anthropic", lambda api_key: fake)
+    monkeypatch.setattr(anthropic, "AsyncAnthropic", lambda api_key: fake)
     return fake
 
 
@@ -179,7 +184,7 @@ def test_owner_values_are_kept(
 def test_item_exported_during_research_is_left_alone(
     client: TestClient, session: Session, item: Item, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def export_meanwhile(*_: object) -> claude.Draft:
+    async def export_meanwhile(*_: object) -> claude.Draft:
         item.status = ItemStatus.EXPORTED
         session.commit()
         return claude.Draft.model_validate_json(reply(comparable(50)).content[-1].text)
@@ -218,6 +223,10 @@ def test_product_lookup(
     monkeypatch: pytest.MonkeyPatch, response: httpx.Response, expected: str | None
 ) -> None:
     response.request = httpx.Request("GET", research.UPC_LOOKUP_URL)
-    monkeypatch.setattr(httpx, "get", lambda *_, **__: response)
 
-    assert lookup_product("012345678905") == expected
+    async def get(*_: object, **__: object) -> httpx.Response:
+        return response
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", get)
+
+    assert asyncio.run(lookup_product("012345678905")) == expected
