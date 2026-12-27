@@ -15,10 +15,11 @@ Scan a box, photograph it, get a suggested price, approve it, export one CSV for
 
 - `apps/api`: FastAPI, SQLAlchemy, Postgres. Routes handle HTTP, services hold the rules, `schemas.py` is the API contract.
 - `apps/web`: Next.js. Calls the API through `/api/*`.
+- `apps/demo`: test app with made-up boxes and its own database. Reset and other test tools go here, never in the real app.
 
 ## Checks
 
-From `apps/api`: `uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest`
+From `apps/api`: `uv run ruff check . ../demo && uv run ruff format --check . ../demo && uv run mypy && uv run mypy ../demo/server.py && uv run pytest`
 
 From `apps/web`: `pnpm lint && pnpm typecheck && pnpm build`
 

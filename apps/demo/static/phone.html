@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>garage-ebay test app</title>
+    <style>
+      body {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 48px;
+        justify-content: center;
+        align-items: center;
+        min-height: 100vh;
+        margin: 0;
+        background: #e9eaee;
+        color: #17171c;
+        font: 16px/1.5 system-ui;
+      }
+      iframe {
+        width: 390px;
+        height: min(844px, calc(100vh - 48px));
+        border: 12px solid #17171c;
+        border-radius: 52px;
+        background: #fff;
+      }
+      aside { width: 320px; }
+      h1 { margin: 0; font-size: 22px; }
+      ol { padding-left: 20px; }
+      small, a, #reset { color: #50535c; }
+      small { display: block; }
+      button { font: inherit; cursor: pointer; }
+      #boxes button {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        width: 100%;
+        margin-bottom: 8px;
+        padding: 8px;
+        border: 2px solid transparent;
+        border-radius: 12px;
+        background: #fff;
+        text-align: left;
+      }
+      #boxes button[aria-pressed="true"] { border-color: #002fa7; }
+      #boxes img { width: 48px; height: 48px; border-radius: 8px; }
+      footer { display: flex; justify-content: space-between; margin-top: 16px; font-size: 14px; }
+      #reset { padding: 0; border: 0; background: none; text-decoration: underline; }
+    </style>
+  </head>
+  <body>
+    <iframe src="/" title="garage-ebay on a phone"></iframe>
+    <aside>
+      <h1>Pretend camera</h1>
+      <ol>
+        <li><b>Click a box below.</b> The phone scans its barcode by itself.</li>
+        <li>In the phone, press <b>Take photo</b>.</li>
+        <li>Press <b>Next</b>, then click another box.</li>
+      </ol>
+      <p>Prices are made up and appear after about 5 seconds.</p>
+      <div id="boxes"></div>
+      <footer>
+        <a href="/" target="_blank">Computer version</a>
+        <button id="reset">Reset test data</button>
+      </footer>
+      <p id="error" role="alert"></p>
+    </aside>
+    <script type="module" src="/demo/phone.js"></script>
+  </body>
+</html>

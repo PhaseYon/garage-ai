@@ -1,5 +1,6 @@
 /docs/
 /apps/api/data/
+/apps/demo/data/
 
 .env
 .env.*

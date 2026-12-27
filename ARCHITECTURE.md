@@ -60,6 +60,10 @@ Editing an approved item sends it back for approval.
 | The live camera, shared by the barcode and photo steps | `lib/camera.ts`, `components/camera.tsx` |
 | Calls to the API | `lib/api.ts` |
 
+**Test app: `apps/demo/`**
+
+`server.py` runs the real API on the `garage_ebay_demo` database with a stand-in for Claude, and passes page requests to its own copy of the web app. `static/` holds the pretend phone, its camera and the sample boxes in `boxes.json`.
+
 ## What happens when you add a photo
 
 1. `routes/photos.py` checks the upload. `services/photos.py` shrinks it and strips its metadata.

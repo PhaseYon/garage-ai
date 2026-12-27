@@ -66,6 +66,16 @@ On Windows with WSL, other devices usually can't reach the app at first. Mirrore
 networkingMode=mirrored
 ```
 
+## Try it with made-up boxes
+
+```bash
+./apps/demo/start.sh
+```
+
+Open http://localhost:3100/phone. Click a box and the pretend phone scans it. "Reset test data" clears everything there.
+
+The test app shows the same screens as the real app but has its own database and photos, so it can't touch your real items. Prices are made up, and nothing is sent to Claude or UPCitemdb. Both apps can run at the same time.
+
 ## Your data
 
 - **Photos:** `apps/api/data/photos`. Location data is removed.
