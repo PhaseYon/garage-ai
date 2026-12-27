@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from garage_ebay.db import get_async_engine
 from garage_ebay.routes import categories, exports, items, photos, preferences, research
 from garage_ebay.services.items import ItemRuleError
 from garage_ebay.services.research import fail_interrupted_research
@@ -11,8 +12,9 @@ from garage_ebay.services.research import fail_interrupted_research
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    fail_interrupted_research()
+    await fail_interrupted_research()
     yield
+    await get_async_engine().dispose()
 
 
 app = FastAPI(title="garage-ebay API", lifespan=lifespan)

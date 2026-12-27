@@ -86,13 +86,10 @@ def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 
 @pytest.fixture
-def client(
-    session: Session, connection: Connection, monkeypatch: pytest.MonkeyPatch
-) -> Iterator[TestClient]:
+def client(session: Session) -> Iterator[TestClient]:
     def override_get_session() -> Iterator[Session]:
         yield session
 
-    monkeypatch.setattr(research, "get_engine", lambda: connection)
     app.dependency_overrides[get_session] = override_get_session
     with TestClient(app) as client:
         yield client

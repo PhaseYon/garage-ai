@@ -1,7 +1,7 @@
 import asyncio
 import io
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any
@@ -11,12 +11,22 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
+from sqlalchemy import Connection, Engine, text
 from sqlalchemy.orm import Session
 
 from garage_ebay.models import Item, ItemStatus, PriceRun, ResearchState
 from garage_ebay.services import claude, research
 
 lookup_product = research.lookup_product
+
+
+@pytest.fixture
+def connection(engine: Engine) -> Iterator[Connection]:
+    with engine.connect() as conn:
+        yield conn
+        conn.rollback()
+        conn.execute(text("TRUNCATE items, preferences CASCADE"))
+        conn.commit()
 
 
 def comparable(price: float, **changes: object) -> dict[str, object]:
