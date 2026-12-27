@@ -1,5 +1,6 @@
+from collections.abc import Iterable
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-from statistics import median
 
 from garage_ebay.models import Item, Preferences
 
@@ -7,15 +8,16 @@ FEE_RATE = Decimal("0.136")
 FEE_RATE_ABOVE_CAP = Decimal("0.0235")
 FEE_CAP = Decimal(7500)
 SALES_TAX_RATE = Decimal("0.06")
-MIN_GOOD_COMPARABLES = 3
+MIN_SALES = 3
+RECENT = timedelta(days=60)
 
 
 def to_cents(amount: Decimal) -> Decimal:
     return amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
-def market_price(totals: list[Decimal]) -> Decimal | None:
-    return to_cents(median(totals)) if totals else None
+def enough_sales(sold_on: Iterable[date], since: date = date.min) -> bool:
+    return sum(day >= since for day in sold_on) >= MIN_SALES
 
 
 def asking_price(item: Item, preferences: Preferences) -> Decimal | None:

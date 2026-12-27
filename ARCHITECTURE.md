@@ -4,7 +4,7 @@
 browser ──> apps/web (Next.js, :3000) ──/api──> apps/api (FastAPI, :8000) ──> Postgres
                                                       │
                                                       ├──> photos on disk
-                                                      └──> UPCitemdb, Claude
+                                                      └──> UPCitemdb, SoldComps, CompsAPI, Claude
 ```
 
 The browser only talks to the web app, which passes `/api/*` on to the API. All rules and prices live in the API; the web app only displays them.
@@ -34,10 +34,14 @@ Editing an approved item sends it back for approval.
 
 | To change | Open |
 | --- | --- |
-| Fees, discount, market price | `services/pricing.py` |
+| Fees, discount, how many sales are enough | `services/pricing.py` |
 | Barcode checks, approval, allowed status moves | `services/items.py` |
-| What Claude is told, and which model | `services/claude.py` |
-| The background research job and retries | `services/research.py` |
+| What Haiku and Sonnet are told | `services/claude.py` |
+| The research steps | `services/research.py` |
+| The queue and its retries | `services/queue.py` |
+| Barcode and sold-price lookups | `services/market.py` |
+| Request limits for each site | `services/sites.py` |
+| The price test and its cases | `evals/` |
 | The eBay file | `services/exports.py` |
 | Category search | `services/categories.py` |
 | Photo cleaning and storage | `services/photos.py` |
@@ -62,23 +66,38 @@ Editing an approved item sends it back for approval.
 
 **Test app: `apps/demo/`**
 
-`server.py` runs the real API on the `garage_ebay_demo` database with a stand-in for Claude, and passes page requests to its own copy of the web app. `static/` holds the pretend phone, its camera and the sample boxes in `boxes.json`.
+`server.py` runs the real API on the `garage_ebay_demo` database with stand-ins for Claude and the lookup sites, and passes page requests to its own copy of the web app. `static/` holds the pretend phone, its camera and the sample boxes in `boxes.json`.
 
-## What happens when you add a photo
+## What happens when you scan a box
 
-1. `routes/photos.py` checks the upload. `services/photos.py` shrinks it and strips its metadata.
-2. For the first photo, the reply goes out straight away and research starts in the background, as an async job on the event loop. It holds no thread while it waits for Claude or the database. Only reading the photo files and matching the category run on threads.
-3. `services/research.py` looks up the barcode, then sends the photo and facts to Claude.
-4. Claude searches the web and returns a title, description, category and comparable listings.
-5. `services/pricing.py` takes the middle price of the good matches. Fewer than 3 is marked low confidence.
-6. Home and the item page refresh every 5 seconds and show the result.
+Every box waits in a queue, which is just the `items` table: `research_state` is `waiting` and `research_at` says when to start. One worker in the API takes the oldest waiting box and works on up to 8 at once, all async.
 
-If something fails, the item shows why and you can try again. Failed attempts don't use up a retry, but Anthropic may still charge for them.
+1. **Scan:** `services/research.py` looks up the barcode at UPCitemdb and saves the product name. Then the box waits for its first photo.
+2. **Listing:** Haiku reads the photos and product name, writes the title, description and category, and picks search words. This is saved straight away. If nothing names the product, the app asks you.
+3. **Sales:** SoldComps returns recent sales, and Haiku marks the bad matches by row number.
+4. **More data:** with fewer than 3 good sales in 60 days, CompsAPI adds older sales and live listings.
+5. **Price:** Sonnet decides the market price and explains it. It can search the web if it's still unsure.
+6. **Your price:** `services/pricing.py` takes off the discount and works out the fees.
+
+Home and the item page refresh every 5 seconds and show the result. With fewer than 3 good sales, it's marked low confidence.
+
+**When something goes wrong**
+
+| Problem | What happens |
+| --- | --- |
+| A site's limit for the minute is used up | The next request waits its turn |
+| A site still says "too many requests" | The box waits until the site allows more. After 3 tries it's marked failed |
+| A sold-price site is down or out of requests for the month | The other site is used, then web search |
+| Pricing fails | The title and description are kept, and you can try again or type a price |
+| The app restarts | Unfinished boxes go back in the queue |
+
+Failed attempts don't use up a retry, but Anthropic may still charge for them.
 
 ## Choices worth knowing
 
-- **Claude picks comparables; Python does the maths.** Prices are repeatable and easy to check.
-- **Research runs inside the API** instead of a separate queue. It's simpler, and a job lost to a restart is marked failed.
+- **Haiku for reading, Sonnet for the price.** Haiku costs 1/20 as much, and it can only point at rows, so it can't copy a price wrong.
+- **Postgres is the queue.** Every box is already a row there, so there's nothing extra to run and nothing is lost in a restart.
+- **Request counters live in memory,** which works because there is one API process. Several would need shared counters.
 - **Exports are stored as sent,** so "Download again" always gives the same file.
 - **`data/draft-header.csv` is eBay's own header,** byte for byte. A test fails if it changes.
 - **`data/categories.csv.gz` is eBay's US category list** from June 2026. Replace it when eBay publishes a new one.

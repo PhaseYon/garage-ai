@@ -16,18 +16,23 @@ Open http://localhost:3000. Press Ctrl+C to stop. The database keeps running in 
 
 ### Turn on AI pricing
 
-Without a key everything still works, but you type the details and prices yourself.
+Without any keys everything still works, but you type the details and prices yourself.
 
 1. Create a key in the [Claude Console](https://platform.claude.com/) and add some credit. This is separate from a claude.ai subscription.
-2. Put it in `apps/api/.env`, which git ignores:
+2. Create free accounts at [SoldComps](https://sold-comps.com/) and [CompsAPI](https://compsapi.com/pricing) for sold prices. Never give either one your eBay login.
+3. Put the keys in `apps/api/.env`, which git ignores:
 
    ```text
    ANTHROPIC_API_KEY=your-key
+   SOLDCOMPS_API_KEY=your-key
+   COMPSAPI_API_KEY=your-key
    ```
 
-3. Restart the app.
+4. Restart the app.
 
-Expect very roughly $0.20 to $0.50 per item. That's an estimate, so check the Console after your first few and set a spending limit there.
+Only the Anthropic key is required. Without a sold-price key, or if it's rejected, Claude uses the other site or searches the web, which is less reliable. The terminal shows a warning when a site refuses a request.
+
+Expect very roughly 2 to 8 cents per item. That's a guess, not a measurement, so check the Console after your first few and set a spending limit there.
 
 ## Use it
 
@@ -42,12 +47,14 @@ Home lists every box, newest first, with its price and status, and shows what yo
 | 5. Publish | [eBay drafts](https://www.ebay.com/sh/lst/drafts) | Add photos and anything eBay asks for, then publish |
 | 6. Track | Home | Open the item and mark it listed, sold and shipped |
 
-**Price** = the middle price of matching listings, minus your discount. The default discount is 20%. Change it in Settings (the gear), or per item.
+**Price** = the market price Claude decides from recent sales, minus your discount. The item page shows the reasoning and every listing behind it. The default discount is 20%. Change it in Settings (the gear), or per item.
 
 **You'd make** = the price minus estimated eBay fees, before shipping. eBay prices the label from the box's weight, size and destination, so the app can't know it. If the buyer pays shipping, eBay also charges its fee on that amount.
 
 ### Good to know
 
+- If a box can't be identified, the app asks for the product. Type it, and pricing starts.
+- Scan as fast as you like. Boxes wait their turn, because the free barcode lookup allows 6 a minute and 100 a day.
 - Don't open and re-save the file in Excel. It can drop leading zeros from barcodes.
 - eBay's file only accepts New or Used. For open box and for parts, pick the condition on eBay.
 - The file can't carry photos, because eBay needs them on a public website.
@@ -74,7 +81,7 @@ networkingMode=mirrored
 
 Open http://localhost:3100/phone. Click a box and the pretend phone scans it. "Reset test data" clears everything there.
 
-The test app shows the same screens as the real app but has its own database and photos, so it can't touch your real items. Prices are made up, and nothing is sent to Claude or UPCitemdb. Both apps can run at the same time.
+The test app shows the same screens as the real app but has its own database and photos, so it can't touch your real items. Prices are made up, and nothing is sent to Claude or the lookup sites. Both apps can run at the same time.
 
 To check that every screen still works, start the test app and run the click-through test. It deletes the boxes in the test app first.
 
@@ -88,7 +95,7 @@ uv run --with playwright python ../demo/click_through.py
 
 - **Photos:** `apps/api/data/photos`. Location data is removed.
 - **Everything else:** Postgres, in a Docker volume. `docker compose down -v` deletes it for good.
-- **Sent out:** the barcode goes to UPCitemdb. Photos, barcode, condition and hints go to Anthropic when AI pricing is on.
+- **Sent out:** the barcode goes to UPCitemdb. When AI pricing is on, photos, product name, condition and hints go to Anthropic, and the product name and condition go to SoldComps and CompsAPI.
 
 ## The code
 

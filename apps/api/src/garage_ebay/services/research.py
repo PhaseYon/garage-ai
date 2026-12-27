@@ -1,20 +1,27 @@
+import asyncio
 import logging
-import re
 import textwrap
 import uuid
-from functools import lru_cache
+from collections.abc import Awaitable
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
 
-import httpx
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy import ColumnElement, update
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from garage_ebay.db import get_async_engine
-from garage_ebay.models import Item, PriceRun, ResearchState
-from garage_ebay.schemas import Category
+from garage_ebay.db import in_session
+from garage_ebay.models import Condition, Item, PriceRun, ResearchState
+from garage_ebay.schemas import Category, Comparable
 from garage_ebay.services.categories import match_category
-from garage_ebay.services.claude import Draft, ResearchError, draft_listing
+from garage_ebay.services.claude import (
+    Listing,
+    ResearchError,
+    decide_price,
+    mark_bad_matches,
+    write_listing,
+)
 from garage_ebay.services.items import (
     EDITABLE_STATUSES,
     ItemRuleError,
@@ -22,17 +29,41 @@ from garage_ebay.services.items import (
     lock_editable,
     refresh_draft_status,
 )
+from garage_ebay.services.market import (
+    live_listings,
+    lookup_product,
+    older_sales,
+    recent_sales,
+    to_comparables,
+)
 from garage_ebay.services.photos import photo_path
-from garage_ebay.services.pricing import MIN_GOOD_COMPARABLES, market_price
+from garage_ebay.services.pricing import RECENT, enough_sales, to_cents
+from garage_ebay.services.queue import mark_failed, put_back
+from garage_ebay.services.sites import SiteBusyError, SiteUnavailableError
 
 MAX_RUNS = 4
 MAX_PHOTOS = 3
-UPC_LOOKUP_URL = "https://api.upcitemdb.com/prod/trial/lookup"
 
 logger = logging.getLogger(__name__)
 
 
-def begin_research(session: Session, item: Item) -> None:
+@dataclass(frozen=True)
+class Box:
+    photo_ids: list[uuid.UUID]
+    condition: Condition
+    facts: dict[str, str | None]
+
+
+@dataclass(frozen=True)
+class Price:
+    amount: Decimal | None
+    reasoning: str
+    comparables: list[Comparable]
+
+
+def begin_research(
+    session: Session, item: Item, hint: str | None = None, product_name: str | None = None
+) -> None:
     lock_editable(session, item)
     if item.research_state is ResearchState.RUNNING:
         raise ItemRuleError("This item is already being researched.")
@@ -40,89 +71,145 @@ def begin_research(session: Session, item: Item) -> None:
         raise ItemRuleError("Add a photo before starting the research.")
     if len(item.price_runs) >= MAX_RUNS:
         raise ItemRuleError("This item has used all its research retries.")
-    item.research_state = ResearchState.RUNNING
+    if product_name:
+        item.product_name = product_name
+        item.barcode_checked = True
+    item.research_hint = hint
     item.research_error = None
+    item.research_tries = 0
+    item.research_at = func.now()
+    item.research_state = ResearchState.WAITING
     session.commit()
 
 
-async def run_research(item_id: uuid.UUID, hint: str | None = None) -> None:
+async def run_research(item_id: uuid.UUID) -> None:
     try:
-        async with AsyncSession(get_async_engine()) as session:
-            photo_ids, facts = await session.run_sync(load_item, item_id, hint)
-        photos = [await run_in_threadpool(photo_path(id).read_bytes) for id in photo_ids]
-        catalog_match = await lookup_product(facts["barcode"])
-        draft = await draft_listing(photos, {**facts, "catalog_match": catalog_match})
-        category = await run_in_threadpool(match_category, draft.category_path or "")
-        async with AsyncSession(get_async_engine()) as session:
-            await session.run_sync(save_draft, item_id, hint, draft, category)
+        await _identify_and_price(item_id)
+    except SiteBusyError as busy:
+        await put_back(item_id, busy.until)
     except ResearchError as error:
-        await _mark_failed(str(error), Item.id == item_id)
+        await mark_failed(item_id, str(error))
     except Exception:
         logger.exception("Research failed for item %s", item_id)
-        message = "Something went wrong during the research. Try again."
-        await _mark_failed(message, Item.id == item_id)
+        await mark_failed(item_id, "Something went wrong during the research. Try again.")
 
 
-async def fail_interrupted_research() -> None:
-    await _mark_failed("The app was closed during the research. Try again.")
+async def _identify_and_price(item_id: uuid.UUID) -> None:
+    if upc := await in_session(unchecked_barcode, item_id):
+        await in_session(save_product_name, item_id, await lookup_product(upc))
+    box = await in_session(load_box, item_id)
+    if box is None:
+        return
+    photos = [await run_in_threadpool(photo_path(id).read_bytes) for id in box.photo_ids]
+    listing = await write_listing(photos, box.facts)
+    if not listing.product or not listing.search:
+        await in_session(ask_for_name, item_id)
+        return
+    category = await run_in_threadpool(match_category, listing.category_path or "")
+    await in_session(save_listing, item_id, listing, category)
+    price = await find_price(listing.product, listing.search, box)
+    await in_session(save_price, item_id, price)
 
 
-def load_item(
-    session: Session, item_id: uuid.UUID, hint: str | None
-) -> tuple[list[uuid.UUID], dict[str, str | None]]:
-    item = session.get_one(Item, item_id)
-    facts = {"barcode": item.upc, "condition": item.condition.value, "owner_hint": hint}
-    return [photo.id for photo in item.photos[-MAX_PHOTOS:]], facts
+async def find_price(product: str, search: str, box: Box) -> Price:
+    item = {**box.facts, "product": product}
+    comparables = await _or_nothing(recent_sales(search, box.condition)) or []
+    await mark_bad_matches(item, comparables)
+    live_total = None
+    if not enough_sales(_good_sales(comparables), since=date.today() - RECENT):
+        older, live = await asyncio.gather(
+            _or_nothing(older_sales(search, box.condition)),
+            _or_nothing(live_listings(search, box.condition)),
+        )
+        listings, live_total = live or ([], None)
+        seen = {c.url for c in comparables}
+        more = [c for c in [*(older or []), *listings] if c.url not in seen]
+        await mark_bad_matches(item, more)
+        comparables += more
+    decision = await decide_price(item, comparables, live_total)
+    return Price(
+        amount=to_cents(Decimal(str(decision.price))) if decision.price else None,
+        reasoning=decision.reasoning,
+        comparables=comparables + to_comparables(w.model_dump() for w in decision.web_listings),
+    )
 
 
-@lru_cache
-def get_lookup_client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(timeout=5)
-
-
-async def lookup_product(upc: str | None) -> str | None:
+async def _or_nothing[Found](lookup: Awaitable[Found]) -> Found | None:
     try:
-        response = await get_lookup_client().get(UPC_LOOKUP_URL, params={"upc": upc})
-        response.raise_for_status()
-        return str(response.json()["items"][0]["title"])
-    except httpx.HTTPError, ValueError, LookupError, TypeError:
+        return await lookup
+    except SiteUnavailableError:
         return None
 
 
-def save_draft(
-    session: Session, item_id: uuid.UUID, hint: str | None, draft: Draft, category: Category | None
-) -> None:
-    item = session.get_one(Item, item_id, with_for_update=True)
-    if item.status not in EDITABLE_STATUSES:
-        raise ResearchError(f"The item was {item.status} before the research finished.")
+def _good_sales(comparables: list[Comparable]) -> list[date]:
+    return [c.sold_on for c in comparables if c.used and c.sold_on]
 
-    comparables = [
-        c for c in draft.comparables if c.total_price > 0 and re.match(r"https?://", c.url)
-    ]
-    good = [c.total_price for c in comparables if c.used]
-    price = market_price(good)
-    item.price_runs.append(
-        PriceRun(
-            hint=hint,
-            comparables=[c.model_dump(mode="json") for c in comparables],
-            market_price=price,
-        )
+
+def unchecked_barcode(session: Session, item_id: uuid.UUID) -> str | None:
+    item = session.get_one(Item, item_id)
+    return None if item.barcode_checked else item.upc
+
+
+def save_product_name(session: Session, item_id: uuid.UUID, name: str | None) -> None:
+    item = session.get_one(Item, item_id, with_for_update=True)
+    item.product_name = item.product_name or name
+    item.barcode_checked = True
+    session.commit()
+
+
+def load_box(session: Session, item_id: uuid.UUID) -> Box | None:
+    item = session.get_one(Item, item_id, with_for_update=True)
+    if not item.photos:
+        item.research_state = ResearchState.PENDING
+        session.commit()
+        return None
+    return Box(
+        photo_ids=[photo.id for photo in item.photos[-MAX_PHOTOS:]],
+        condition=item.condition,
+        facts={
+            "product_name": item.product_name or item.title,
+            "condition": item.condition.value,
+            "owner_hint": item.research_hint,
+        },
     )
-    item.title = item.title or textwrap.shorten(draft.title, 80, placeholder="") or None
-    item.description = item.description or "\n\n".join(draft.paragraphs)
+
+
+def ask_for_name(session: Session, item_id: uuid.UUID) -> None:
+    lock_unfinished(session, item_id).research_state = ResearchState.NEEDS_NAME
+    session.commit()
+
+
+def save_listing(
+    session: Session, item_id: uuid.UUID, listing: Listing, category: Category | None
+) -> None:
+    item = lock_unfinished(session, item_id)
+    item.product_name = item.product_name or listing.product
+    item.title = item.title or textwrap.shorten(listing.title, 80, placeholder="") or None
+    item.description = item.description or "\n\n".join(listing.paragraphs)
     item.category_id = item.category_id or (category.id if category else None)
-    item.market_price = price or item.market_price
-    enough = len(good) >= MIN_GOOD_COMPARABLES
-    item.research_state = ResearchState.READY if enough else ResearchState.LOW_CONFIDENCE
     refresh_draft_status(item, get_preferences(session))
     session.commit()
 
 
-async def _mark_failed(message: str, *where: ColumnElement[bool]) -> None:
-    async with AsyncSession(get_async_engine()) as session:
-        await session.execute(
-            update(Item)
-            .where(Item.research_state == ResearchState.RUNNING, *where)
-            .values(research_state=ResearchState.FAILED, research_error=message)
+def save_price(session: Session, item_id: uuid.UUID, price: Price) -> None:
+    item = lock_unfinished(session, item_id)
+    item.price_runs.append(
+        PriceRun(
+            hint=item.research_hint,
+            comparables=[c.model_dump(mode="json") for c in price.comparables],
+            reasoning=price.reasoning,
+            market_price=price.amount,
         )
-        await session.commit()
+    )
+    item.market_price = price.amount or item.market_price
+    confident = price.amount and enough_sales(_good_sales(price.comparables))
+    item.research_state = ResearchState.READY if confident else ResearchState.LOW_CONFIDENCE
+    refresh_draft_status(item, get_preferences(session))
+    session.commit()
+
+
+def lock_unfinished(session: Session, item_id: uuid.UUID) -> Item:
+    item = session.get_one(Item, item_id, with_for_update=True)
+    if item.status not in EDITABLE_STATUSES:
+        raise ResearchError(f"The item was {item.status} before the research finished.")
+    return item

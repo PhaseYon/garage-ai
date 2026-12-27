@@ -4,7 +4,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import DateTime, Enum, ForeignKey, MetaData, Numeric, String, Text, func
+from sqlalchemy import DateTime, Enum, ForeignKey, Index, MetaData, Numeric, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -50,9 +50,11 @@ ACTIVE_STATUSES = frozenset(
 
 class ResearchState(enum.StrEnum):
     PENDING = "pending"
+    WAITING = "waiting"
     RUNNING = "running"
     READY = "ready"
     LOW_CONFIDENCE = "low_confidence"
+    NEEDS_NAME = "needs_name"
     FAILED = "failed"
 
 
@@ -86,6 +88,11 @@ class Item(Base):
         _enum_column(ResearchState, "research_state"), default=ResearchState.PENDING
     )
     research_error: Mapped[str | None] = mapped_column(Text)
+    research_hint: Mapped[str | None] = mapped_column(Text)
+    research_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    research_tries: Mapped[int] = mapped_column(default=0, server_default="0")
+    barcode_checked: Mapped[bool] = mapped_column(default=False, server_default="false")
+    product_name: Mapped[str | None] = mapped_column(Text)
     title: Mapped[str | None] = mapped_column(String(80))
     description: Mapped[str | None] = mapped_column(Text)
     category_id: Mapped[str | None] = mapped_column(String(16))
@@ -109,6 +116,13 @@ class Item(Base):
         return f"GE-{self.id.hex[-12:]}"
 
 
+Index(
+    "ix_items_waiting",
+    Item.research_at,
+    postgresql_where=Item.research_state == ResearchState.WAITING,
+)
+
+
 class Photo(Base):
     __tablename__ = "photos"
 
@@ -123,6 +137,7 @@ class PriceRun(Base):
     item_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("items.id"), index=True)
     hint: Mapped[str | None] = mapped_column(Text)
     comparables: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    reasoning: Mapped[str | None] = mapped_column(Text)
     market_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

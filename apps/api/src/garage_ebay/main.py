@@ -1,5 +1,6 @@
+import asyncio
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -7,13 +8,18 @@ from fastapi.responses import JSONResponse
 from garage_ebay.db import get_async_engine
 from garage_ebay.routes import categories, exports, items, photos, preferences, research
 from garage_ebay.services.items import ItemRuleError
-from garage_ebay.services.research import fail_interrupted_research
+from garage_ebay.services.queue import requeue_interrupted, run_queue
+from garage_ebay.services.research import run_research
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    await fail_interrupted_research()
+    await requeue_interrupted()
+    worker = asyncio.create_task(run_queue(run_research))
     yield
+    worker.cancel()
+    with suppress(asyncio.CancelledError):
+        await worker
     await get_async_engine().dispose()
 
 

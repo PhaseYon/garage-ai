@@ -7,7 +7,8 @@ Scan a box, photograph it, get a suggested price, approve it, export one CSV for
 - **No comments or docstrings.** Names and small functions carry the meaning. The only exception is the Alembic migration header.
 - **DRY and small.** The owner skims this code. Reuse what exists, add no layer, option or dependency without a present need, and delete what you replace.
 - **Never automate eBay.** No scraping, bots or logged-in browser control. The app only produces a file that the owner uploads.
-- **Claude judges, Python calculates.** The model finds comparable listings. Prices, discounts and fees are computed in `services/pricing.py`.
+- **Claude judges, Python calculates.** Haiku writes the listing and marks bad matches by row number. Sonnet decides the market price. Python counts sales and works out discounts and fees in `services/pricing.py`.
+- **Respect every site's limits.** Outside lookups go through `services/sites.py`, and "too many requests" never means "not found".
 - **Nothing is exported without approval.** Show the owner's payout, but never warn about or block a low one.
 - Secrets live in `apps/api/.env` and are never committed or printed.
 
@@ -24,5 +25,7 @@ From `apps/api`: `uv run ruff check . ../demo && uv run ruff format --check . ..
 From `apps/web`: `pnpm lint && pnpm typecheck && pnpm build`
 
 After changing a screen, restart the test app, then from `apps/api`: `uv run --with playwright python ../demo/click_through.py`. It clicks through the whole app in about a minute and **deletes the test app's boxes**. The first time, run `uv run --with playwright playwright install firefox`.
+
+`uv run python -m evals.prices` tests the prices with real Claude calls. **It costs money, so only the owner runs it.**
 
 Test behavior that could really break, not every line.

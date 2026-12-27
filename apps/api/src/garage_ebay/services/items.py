@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from garage_ebay.models import ACTIVE_STATUSES, Item, ItemStatus, Preferences
+from garage_ebay.models import ACTIVE_STATUSES, Item, ItemStatus, Preferences, ResearchState
 from garage_ebay.services.pricing import asking_price
 
 BARCODE_LENGTHS = (12, 13)
@@ -61,7 +61,7 @@ def scan_item(session: Session, upc: str, *, confirm_duplicate: bool) -> ScanRes
     if duplicates and not confirm_duplicate:
         return ScanResult(item=None, duplicates=duplicates)
 
-    item = Item(upc=upc)
+    item = Item(upc=upc, research_state=ResearchState.WAITING, research_at=func.now())
     session.add(item)
     session.commit()
     session.refresh(item)

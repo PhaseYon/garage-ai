@@ -21,9 +21,10 @@
   },
   {
     "upc": "036000291117",
-    "title": "Unknown Vintage Radio",
-    "note": "Low confidence, needs a category",
-    "prices": [35]
+    "title": "Vintage Radio",
+    "note": "Asks for the product, then low confidence",
+    "prices": [35],
+    "unknown": true
   },
   {
     "upc": "045496590116",
@@ -34,7 +35,7 @@
   {
     "upc": "190199246119",
     "title": "Obscure Gadget",
-    "note": "Research fails: retry with a hint",
+    "note": "Pricing fails: retry with a hint",
     "prices": [30, 33, 36],
     "fails": true
   }

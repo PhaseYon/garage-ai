@@ -5,9 +5,10 @@ import { ArchiveButton, ItemDock } from "@/components/item-dock";
 import { ItemForm, OwnPrice, useItemDraft } from "@/components/item-form";
 import { ItemPhotos } from "@/components/item-photos";
 import { ItemResearch } from "@/components/item-research";
+import { ProductName } from "@/components/product-name";
 import { BigNumber, Content, ErrorText, StatusText } from "@/components/ui";
 import { useApi } from "@/lib/hooks";
-import { isEditable, itemName, money, priceLabel, STATUS_LABELS } from "@/lib/items";
+import { canNameProduct, isEditable, itemName, money, priceLabel, STATUS_LABELS } from "@/lib/items";
 import type { Item } from "@/lib/types";
 
 function ItemDetail({ item, error, onChange }: { item: Item; error?: string; onChange: (item: Item) => void }) {
@@ -22,6 +23,7 @@ function ItemDetail({ item, error, onChange }: { item: Item; error?: string; onC
             {STATUS_LABELS[item.status]} · {item.upc} ·{" "}
             <span className="whitespace-nowrap">{item.sku}</span>
           </p>
+          {canNameProduct(item) && <ProductName item={item} onChange={onChange} />}
           {item.price ? (
             <div className="pt-4">
               <BigNumber>{money(item.price)}</BigNumber>

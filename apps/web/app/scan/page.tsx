@@ -6,6 +6,7 @@ import { BoxDetails } from "@/components/box-details";
 import { ItemRow } from "@/components/item-row";
 import { Step } from "@/components/step";
 import { Button } from "@/components/ui";
+import { UnnamedBox } from "@/components/unnamed-box";
 import { api, ApiError } from "@/lib/api";
 import { type Box, saveBox, useBoxes } from "@/lib/boxes";
 import { useAction } from "@/lib/hooks";
@@ -82,14 +83,17 @@ export default function ScanPage() {
   }
 
   return (
-    <BarcodeInput
-      mode={mode}
-      busy={scanning.busy}
-      problem={problem}
-      savedTitle={lastBox && SAVED_TITLES[lastBox.state]}
-      lastCode={lastCode}
-      onModeChange={changeMode}
-      onCode={scan}
-    />
+    <>
+      <UnnamedBox />
+      <BarcodeInput
+        mode={mode}
+        busy={scanning.busy}
+        problem={problem}
+        savedTitle={lastBox && SAVED_TITLES[lastBox.state]}
+        lastCode={lastCode}
+        onModeChange={changeMode}
+        onCode={scan}
+      />
+    </>
   );
 }

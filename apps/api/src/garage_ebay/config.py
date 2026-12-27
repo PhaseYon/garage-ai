@@ -10,6 +10,8 @@ class Settings(BaseSettings):
     database_url: str
     photo_dir: Path = Path("data/photos")
     anthropic_api_key: str | None = None
+    soldcomps_api_key: str | None = None
+    compsapi_api_key: str | None = None
 
 
 @lru_cache

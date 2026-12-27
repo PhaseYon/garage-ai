@@ -8,6 +8,7 @@ from garage_ebay.schemas import (
     DuplicateWarning,
     ItemIds,
     ItemRead,
+    ItemSummary,
     ItemUpdate,
     ScanRequest,
     StatusUpdate,
@@ -36,14 +37,15 @@ def scan(body: ScanRequest, session: SessionDep) -> ItemRead | JSONResponse:
     return read_item(session, result.item)
 
 
-@router.get("", response_model=list[ItemRead])
+@router.get("", response_model=list[ItemSummary])
 def list_items(
     session: SessionDep,
     limit: Annotated[int, Query(ge=1, le=500)] = 500,
     offset: Annotated[int, Query(ge=0)] = 0,
-) -> list[ItemRead]:
+) -> list[ItemSummary]:
+    preferences = item_service.get_preferences(session)
     rows = item_service.list_items(session, limit=limit, offset=offset)
-    return [read_item(session, i) for i in rows]
+    return [ItemSummary.build(item, preferences) for item in rows]
 
 
 @router.post("/approve", response_model=list[ItemRead])

@@ -1,0 +1,140 @@
+import asyncio
+import json
+from collections.abc import Callable
+from typing import Any
+
+import httpx2
+import pytest
+from pydantic import BaseModel
+
+from garage_ebay.config import get_settings
+from garage_ebay.schemas import Comparable
+from garage_ebay.services import claude
+from garage_ebay.services.claude import ResearchError
+from garage_ebay.services.sites import SiteBusyError
+
+PRICE = json.dumps({"reasoning": "Three recent sales.", "price": 189.5, "web_listings": []})
+Reply = Callable[..., list[dict[str, Any]]]
+
+
+@pytest.fixture
+def anthropic_reply(monkeypatch: pytest.MonkeyPatch) -> Reply:
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "test-key")
+
+    def reply(
+        *texts: str, stop_reason: str = "end_turn", status: int = 200
+    ) -> list[dict[str, Any]]:
+        requests = []
+        body = {
+            "id": "msg_1",
+            "type": "message",
+            "role": "assistant",
+            "model": claude.SONNET,
+            "content": [{"type": "text", "text": text} for text in texts],
+            "stop_reason": stop_reason,
+            "stop_sequence": None,
+            "usage": {"input_tokens": 1, "output_tokens": 1},
+        }
+        error = {"type": "error", "error": {"type": "api_error", "message": "No"}}
+
+        async def send(_: object, request: httpx2.Request) -> httpx2.Response:
+            requests.append(json.loads(request.content))
+            headers = {"x-should-retry": "false"}
+            content = body if status == 200 else error
+            return httpx2.Response(status, json=content, headers=headers, request=request)
+
+        monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", send)
+        return requests
+
+    return reply
+
+
+def sale(price: str, **changes: object) -> Comparable:
+    return Comparable.model_validate(
+        {
+            "title": "Sony WH-1000XM4",
+            "url": "https://www.ebay.com/itm/1",
+            "source": "SoldComps",
+            "total_price": price,
+            "sold_on": "2026-12-20",
+            **changes,
+        }
+    )
+
+
+def decide(*comparables: Comparable) -> claude.PriceDecision:
+    return asyncio.run(claude.decide_price({"product": "Sony"}, comparables, 12))
+
+
+def test_sonnet_prices_from_good_listings_and_can_search(anthropic_reply: Reply) -> None:
+    requests = anthropic_reply("Let me check.", PRICE)
+
+    decision = decide(sale("180"), sale("5", used=False), sale("210", sold_on=None))
+
+    assert decision.price == 189.5
+    request = requests[0]
+    facts = json.loads(request["messages"][0]["content"][0]["text"])
+    assert request["model"] == claude.SONNET
+    assert request["fallbacks"] == "default"
+    assert request["tools"] == [claude.WEB_SEARCH]
+    assert [row["total_price"] for row in facts["sales"]] == ["180"]
+    assert [row["total_price"] for row in facts["for_sale_now"]] == ["210"]
+
+
+def test_haiku_reads_the_photos(anthropic_reply: Reply) -> None:
+    listing: dict[str, object] = {
+        "box_text": "SONY",
+        "product": None,
+        "search": None,
+        "title": "",
+        "paragraphs": [],
+        "category_path": None,
+    }
+    requests = anthropic_reply(json.dumps(listing))
+
+    asyncio.run(claude.write_listing([b"photo"], {"condition": "new"}))
+
+    request = requests[0]
+    assert request["model"] == claude.HAIKU
+    assert "fallbacks" not in request
+    assert [part["type"] for part in request["messages"][0]["content"]] == ["image", "text"]
+    assert request["messages"][0]["content"][0]["source"]["media_type"] == "image/jpeg"
+
+
+def test_bad_matches_change_no_prices(anthropic_reply: Reply) -> None:
+    rows = [{"row": 1, "reason": "For parts"}, {"row": 9, "reason": "Doesn't exist"}]
+    anthropic_reply(json.dumps({"bad_matches": rows}))
+    comparables = [sale("180"), sale("20")]
+
+    asyncio.run(claude.mark_bad_matches({}, comparables))
+
+    assert comparables == [sale("180"), sale("20", used=False, reason="For parts")]
+
+
+@pytest.mark.parametrize("stop_reason", ["refusal", "max_tokens", "schema_enforcement_failed"])
+def test_unusable_answers_are_explained(anthropic_reply: Reply, stop_reason: str) -> None:
+    anthropic_reply('{"reasoning": "Thr', stop_reason=stop_reason)
+
+    with pytest.raises(ResearchError):
+        decide()
+
+
+@pytest.mark.parametrize(
+    ("status", "error"),
+    [(400, ResearchError), (401, ResearchError), (429, SiteBusyError), (500, ResearchError)],
+)
+def test_anthropic_errors_are_explained(
+    anthropic_reply: Reply, status: int, error: type[Exception]
+) -> None:
+    anthropic_reply(status=status)
+
+    with pytest.raises(error):
+        decide()
+
+
+def test_a_missing_key_is_explained() -> None:
+    class Answer(BaseModel):
+        text: str
+
+    with pytest.raises(ResearchError, match=r"apps/api/\.env"):
+        asyncio.run(claude.ask(claude.HAIKU, Answer, "", {}))

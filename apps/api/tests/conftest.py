@@ -1,8 +1,8 @@
 import os
 from collections.abc import Iterator
 from pathlib import Path
-from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -14,7 +14,8 @@ from garage_ebay.config import get_settings
 from garage_ebay.db import get_session
 from garage_ebay.main import app
 from garage_ebay.models import Item
-from garage_ebay.services import claude, research
+from garage_ebay.services import market, queue
+from garage_ebay.services.sites import Site
 
 API_DIR = Path(__file__).resolve().parents[1]
 
@@ -74,15 +75,43 @@ def item(session: Session) -> Item:
     return item
 
 
+class FakeSites:
+    def __init__(self) -> None:
+        self.replies: dict[str, list[httpx.Response]] = {}
+        self.requests: list[httpx.Request] = []
+
+    def answer(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        replies = self.replies.get(request.url.path)
+        return replies.pop(0) if replies else httpx.Response(404, json={})
+
+    @property
+    def paths(self) -> list[str]:
+        return [request.url.path for request in self.requests]
+
+
+@pytest.fixture(autouse=True)
+def sites(monkeypatch: pytest.MonkeyPatch) -> FakeSites:
+    fake = FakeSites()
+    for name in ("UPCITEMDB", "SOLDCOMPS", "COMPSAPI"):
+        site = Site(name, "https://example.com", per_minute=60, at_once=8)
+        site.client = httpx.AsyncClient(
+            base_url="https://example.com", transport=httpx.MockTransport(fake.answer)
+        )
+        monkeypatch.setattr(market, name, site)
+    return fake
+
+
 @pytest.fixture(autouse=True)
 def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(queue, "IDLE_SECONDS", 0.01)
     monkeypatch.setattr(get_settings(), "photo_dir", tmp_path / "photos")
     monkeypatch.setattr(get_settings(), "anthropic_api_key", None)
+    monkeypatch.setattr(get_settings(), "soldcomps_api_key", "sold-key")
+    monkeypatch.setattr(get_settings(), "compsapi_api_key", "comps-key")
     for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path))
-    claude.get_client.cache_clear()
-    monkeypatch.setattr(research, "lookup_product", AsyncMock(return_value=None))
 
 
 @pytest.fixture

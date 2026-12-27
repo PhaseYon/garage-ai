@@ -57,15 +57,37 @@ export const isBatchApprovable = (item: Item) =>
 
 export const researchFailed = (item: Item) => isDraft(item) && item.research_state === "failed";
 
+export const needsName = (item: Item) => isDraft(item) && item.research_state === "needs_name";
+
+const PAUSE_TIME = new Intl.DateTimeFormat("en", {
+  weekday: "short",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+const isPaused = (item: Item) =>
+  item.research_state === "waiting" && Date.parse(item.research_at ?? "") > Date.now();
+
+export const canNameProduct = (item: Item) =>
+  isDraft(item) &&
+  item.photos.length > 0 &&
+  (needsName(item) || (isPaused(item) && !item.product_name));
+
 export function researchNote(item: Item): string | null {
-  if (!isDraft(item)) return null;
+  if (!isDraft(item) || !item.photos.length) return null;
   switch (item.research_state) {
     case "pending":
-      return item.photos.length ? "Research queued" : null;
+      return null;
+    case "waiting":
+      return isPaused(item)
+        ? `Paused until ${PAUSE_TIME.format(Date.parse(item.research_at ?? ""))}: a site hit its limit`
+        : "Waiting for research";
     case "running":
       return "Researching…";
     case "low_confidence":
-      return "Low confidence: check the comparables";
+      return "Low confidence: check the reasoning";
+    case "needs_name":
+      return "Needs a product name";
     case "failed":
       return `Research failed: ${item.research_error ?? "unknown reason"}`;
     case "ready":
@@ -73,14 +95,14 @@ export function researchNote(item: Item): string | null {
   }
 }
 
-const isResearching = (item: Item) =>
+export const isResearching = (item: Item) =>
   isDraft(item) &&
-  (item.research_state === "running" ||
-    (item.research_state === "pending" && item.photos.length > 0));
+  item.photos.length > 0 &&
+  (item.research_state === "running" || item.research_state === "waiting");
 
 export function statusText(item: Item): string {
   const missing = item.status === "awaiting_approval" && missingForApproval(item);
-  const note = researchNote(item)?.split(":")[0];
+  const note = researchNote(item)?.split(": ")[0];
   return [
     !(note && item.status === "photographed") && STATUS_LABELS[item.status],
     missing && `Needs ${missing}`,
@@ -94,7 +116,9 @@ export const priceLabel = (item: Item) =>
   item.price
     ? money(item.price)
     : isResearching(item)
-      ? "Pricing…"
+      ? isPaused(item)
+        ? "Paused"
+        : "Pricing…"
       : researchFailed(item)
         ? "Failed"
         : "No price";
@@ -115,6 +139,7 @@ export const FILTERS = [
   ALL,
   byStatus("awaiting_approval"),
   { key: "research_failed", label: "Research failed", matches: researchFailed },
+  { key: "needs_name", label: "Needs a product name", matches: needsName },
   byStatus("approved", "Ready to export"),
   byStatus("sold", "To ship"),
   { key: "researching", label: "Researching", matches: isResearching },
@@ -122,7 +147,7 @@ export const FILTERS = [
   {
     ...byStatus("photographed"),
     matches: (item: Item) =>
-      item.status === "photographed" && !isResearching(item) && !researchFailed(item),
+      item.status === "photographed" && !isResearching(item) && !researchFailed(item) && !needsName(item),
   },
   byStatus("exported"),
   byStatus("listed"),
@@ -168,7 +193,7 @@ export function payoutTotal(items: Item[]): string {
   return `$${Math.round(cents / 100).toLocaleString("en-US")}`;
 }
 
-export const itemName = (item: Item) => item.title ?? item.upc;
+export const itemName = (item: Item) => item.title ?? item.product_name ?? item.upc;
 
 export const money = (amount: string) =>
   `${amount.startsWith("-") ? "-" : ""}$${amount.replace("-", "").replace(/\.00$/, "")}`;

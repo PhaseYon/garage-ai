@@ -152,6 +152,19 @@ def check_blocked_camera(app: Frame) -> None:
         expect(app.locator("video")).to_be_visible()
 
 
+def check_unnamed_box(app: Frame) -> None:
+    with step(app, "a box nobody can identify asks for the product while scanning"):
+        see(app, re.compile("Couldn.t identify 036000291117"), RESEARCH_MS)
+        app.get_by_role("link", name="the product?").click()
+        see(app, re.compile("What.s the product"))
+        expect(button(app, "Find price")).to_be_disabled()
+    with step(app, "naming the product starts the pricing"):
+        app.get_by_label("Product name").fill("Vintage Radio")
+        button(app, "Find price").click()
+        see(app, "$28", RESEARCH_MS)
+        see(app, re.compile("Low confidence"))
+
+
 def check_home(app: Frame) -> None:
     with step(app, "Home lists every box, newest first"):
         app.get_by_role("link", name="Home").click()
@@ -200,7 +213,7 @@ def check_item(app: Frame) -> None:
         expect(app.get_by_text("Not saved yet")).to_have_count(0)
         expect(app.get_by_role("button", name="Save")).to_have_count(0)
     with step(app, "adding a missing photo starts the research"):
-        open_item(app, "scanned", "045496590116")
+        open_item(app, "scanned", "Nintendo")
         app.page.evaluate("window.box = '045496590116'")
         app.get_by_text("Add photo").click()
         title = app.get_by_role("textbox", name="Title")
@@ -212,12 +225,16 @@ def check_item(app: Frame) -> None:
         button(app, "Save and approve").click()
         see(app, re.compile("^Approved"))
     with step(app, "failed research works again with a hint"):
-        open_item(app, "research_failed", "190199246119")
+        open_item(app, "research_failed", "Obscure")
         see(app, re.compile("Claude is busy"))
         app.get_by_label("Hint").fill("small gadget")
+        expect(app.get_by_role("textbox", name="Title")).to_have_value("Obscure Gadget")
         button(app, "Research again").click()
-        title = app.get_by_role("textbox", name="Title")
-        expect(title).to_have_value("Obscure Gadget", timeout=RESEARCH_MS)
+        see(app, "$26.40", RESEARCH_MS)
+    with step(app, "the reasoning and the listings behind a price are shown"):
+        see(app, re.compile("Sample reasoning"))
+        app.get_by_text("Listings behind the price (3 counted, 1 not)").click()
+        see(app, re.compile("Sample sales · Sold .* · For parts"))
     with step(app, "researching again keeps the earlier research"):
         app.get_by_text("Wrong price or product? Try again").click()
         app.get_by_label("Hint").fill("red gadget")
@@ -325,6 +342,7 @@ def main() -> None:
             see(phone, "No boxes yet")
         check_scanning(phone)
         check_blocked_camera(phone)
+        check_unnamed_box(phone)
         check_home(phone)
         check_item(phone)
         check_selling(phone)

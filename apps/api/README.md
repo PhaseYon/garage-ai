@@ -24,12 +24,13 @@ uv run alembic upgrade head
 
 | Command | What it does |
 | --- | --- |
-| `uv run fastapi dev` | API at http://localhost:8000, reloads on save. Try it at `/docs`. Saving a file interrupts running research |
+| `uv run fastapi dev` | API at http://localhost:8000, reloads on save. Try it at `/docs`. Saving a file restarts running research |
 | `pnpm dev` (in `apps/web`) | Web app at http://localhost:3000, reloads on save |
 | `uv run pytest` | Tests, against a separate `garage_ebay_test` database |
 | `uv run ruff check .` | Lint |
 | `uv run ruff format .` | Format |
 | `uv run mypy` | Type check (strict) |
+| `uv run python -m evals.prices` | Tests prices with real Claude calls. **Costs money:** about 80 calls |
 
 ## Database changes
 

@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal, Self
 
@@ -54,15 +54,18 @@ class ItemIds(BaseModel):
 
 class ResearchRequest(BaseModel):
     hint: Annotated[str, Field(max_length=500)] | None = None
+    product_name: Annotated[str, Field(min_length=1, max_length=200)] | None = None
 
 
 class Comparable(BaseModel):
     title: str
-    url: str
+    url: Annotated[str, Field(pattern=r"^https?://")]
     source: str
-    total_price: Decimal
-    used: bool
-    reason: str
+    total_price: Annotated[Decimal, Field(gt=0)]
+    sold_on: date | None = None
+    condition: str | None = None
+    used: bool = True
+    reason: str = ""
 
 
 class PriceRunRead(BaseModel):
@@ -71,6 +74,7 @@ class PriceRunRead(BaseModel):
     id: uuid.UUID
     hint: str | None
     comparables: list[Comparable]
+    reasoning: str | None
     market_price: Decimal | None
     created_at: datetime
 
@@ -81,7 +85,7 @@ class PhotoRead(BaseModel):
     id: uuid.UUID
 
 
-class ItemRead(BaseModel):
+class ItemSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
@@ -90,6 +94,8 @@ class ItemRead(BaseModel):
     status: ItemStatus
     research_state: ResearchState
     research_error: str | None
+    research_at: datetime | None
+    product_name: str | None
     title: str | None
     description: str | None
     category_id: str | None
@@ -101,7 +107,6 @@ class ItemRead(BaseModel):
     payout: Decimal | None = None
     export_id: uuid.UUID | None
     photos: list[PhotoRead]
-    price_runs: list[PriceRunRead]
     created_at: datetime
     updated_at: datetime
 
@@ -112,6 +117,10 @@ class ItemRead(BaseModel):
         if read.price is not None:
             read.payout = payout_before_shipping(read.price)
         return read
+
+
+class ItemRead(ItemSummary):
+    price_runs: list[PriceRunRead]
 
 
 class DuplicateWarning(BaseModel):

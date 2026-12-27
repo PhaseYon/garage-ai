@@ -11,7 +11,14 @@ export type Status =
   | "failed"
   | "archived";
 
-export type ResearchState = "pending" | "running" | "ready" | "low_confidence" | "failed";
+export type ResearchState =
+  | "pending"
+  | "waiting"
+  | "running"
+  | "ready"
+  | "low_confidence"
+  | "needs_name"
+  | "failed";
 
 export type Condition = "new" | "open_box" | "used" | "for_parts";
 
@@ -20,6 +27,8 @@ export interface Comparable {
   url: string;
   source: string;
   total_price: string;
+  sold_on: string | null;
+  condition: string | null;
   used: boolean;
   reason: string;
 }
@@ -28,6 +37,7 @@ export interface PriceRun {
   id: string;
   hint: string | null;
   comparables: Comparable[];
+  reasoning: string | null;
   market_price: string | null;
   created_at: string;
 }
@@ -39,6 +49,8 @@ export interface Item {
   status: Status;
   research_state: ResearchState;
   research_error: string | null;
+  research_at: string | null;
+  product_name: string | null;
   title: string | null;
   description: string | null;
   category_id: string | null;
@@ -50,7 +62,7 @@ export interface Item {
   payout: string | null;
   export_id: string | null;
   photos: { id: string }[];
-  price_runs: PriceRun[];
+  price_runs?: PriceRun[];
   created_at: string;
   updated_at: string;
 }

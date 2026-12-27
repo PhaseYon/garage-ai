@@ -10,6 +10,8 @@ dependencies = [
     "anthropic>=2.25.0",
     "fastapi[standard-no-fastapi-cloud-cli]>=0.165.0",
     "httpx>=0.29.0",
+    "langchain>=1.7.1",
+    "langchain-anthropic>=1.9.3",
     "pillow>=13.0.0",
     "psycopg[binary]>=3.3.9",
     "pydantic-settings>=2.16.3",
@@ -45,5 +47,5 @@ select = ["E", "W", "F", "I", "B", "UP", "SIM", "N", "RUF"]
 [tool.mypy]
 strict = true
 plugins = ["pydantic.mypy"]
-packages = ["garage_ebay", "tests"]
+packages = ["garage_ebay", "tests", "evals"]
 mypy_path = "src"

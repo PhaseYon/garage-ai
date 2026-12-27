@@ -27,7 +27,7 @@ def test_scan_saves_item_as_scanned(client: TestClient, session: Session) -> Non
 
     assert item["upc"] == UPC
     assert item["status"] == "scanned"
-    assert item["research_state"] == "pending"
+    assert item["research_state"] == "waiting"
     assert count_items(session) == 1
 
 

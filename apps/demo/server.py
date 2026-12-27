@@ -1,7 +1,12 @@
 import asyncio
 import json
 import shutil
+from collections.abc import Sequence
+from datetime import date, timedelta
+from decimal import Decimal
 from pathlib import Path
+from statistics import median
+from typing import Any
 from unittest.mock import patch
 
 import httpx
@@ -17,12 +22,15 @@ from garage_ebay.config import get_settings
 from garage_ebay.db import get_engine
 from garage_ebay.main import app as api
 from garage_ebay.main import lifespan
+from garage_ebay.models import Condition
 from garage_ebay.schemas import Comparable
 from garage_ebay.services import research
-from garage_ebay.services.claude import Draft, ResearchError
+from garage_ebay.services.claude import Listing, PriceDecision, ResearchError
 
 STATIC = Path(__file__).parent / "static"
-BOXES = {box["upc"]: box for box in json.loads((STATIC / "boxes.json").read_text())}
+BOXES: dict[str, dict[str, Any]] = {
+    box["upc"]: box for box in json.loads((STATIC / "boxes.json").read_text())
+}
 RESEARCH_SECONDS = 5
 PAGE_HEADERS = ("content-type", "cache-control", "location", "vary")
 
@@ -33,44 +41,84 @@ settings.database_url = (
     .render_as_string(hide_password=False)
 )
 settings.photo_dir = Path(__file__).parent / "data/photos"
-settings.anthropic_api_key = None
+settings.anthropic_api_key = settings.soldcomps_api_key = settings.compsapi_api_key = None
 
 
-def sample_listing(title: str, price: int, used: bool, reason: str) -> Comparable:
-    return Comparable.model_validate(
-        {
-            "title": title,
-            "url": "https://example.com/sample",
-            "source": "Sample shop",
-            "total_price": price,
-            "used": used,
-            "reason": reason,
-        }
-    )
+def sample_box(title: str) -> dict[str, Any]:
+    return next((box for box in BOXES.values() if box["title"] == title), {"prices": [35]})
 
 
-async def pretend_draft(_: list[bytes], facts: dict[str, str | None]) -> Draft:
-    await asyncio.sleep(RESEARCH_SECONDS)
-    box = BOXES.get(facts["barcode"], {"title": "Sample Product", "prices": [20, 25, 30]})
-    if box.get("fails") and not facts["owner_hint"]:
-        raise ResearchError("Claude is busy right now. Try again in a minute.")
-    title = box["title"]
-    return Draft(
+def sample_sale(title: str, price: int, days_ago: int) -> Comparable:
+    return Comparable(
         title=title,
-        paragraphs=["Sample description.", "This text is made up. Claude didn't write it."],
-        category_path=box.get("category"),
-        comparables=[
-            *(sample_listing(title, price, True, "Same product, new") for price in box["prices"]),
-            sample_listing(f"{title} (for parts)", 9, False, "Broken, for parts"),
-        ],
+        url="https://example.com/sample",
+        source="Sample sales",
+        total_price=Decimal(price),
+        sold_on=date.today() - timedelta(days=days_ago),
     )
 
 
-async def no_lookup(_: str | None) -> None:
-    return None
+async def pretend_lookup(upc: str) -> str | None:
+    box = BOXES.get(upc, {"title": "Sample Product"})
+    return None if box.get("unknown") else box["title"]
 
 
-patch.multiple(research, draft_listing=pretend_draft, lookup_product=no_lookup).start()
+async def pretend_listing(_: Sequence[bytes], facts: dict[str, str | None]) -> Listing:
+    await asyncio.sleep(RESEARCH_SECONDS / 2)
+    name = facts["product_name"]
+    return Listing(
+        box_text="",
+        product=name,
+        search=name,
+        title=name or "",
+        paragraphs=["Sample description.", "This text is made up. Claude didn't write it."],
+        category_path=sample_box(name or "").get("category"),
+    )
+
+
+async def pretend_recent_sales(search: str, _: Condition) -> list[Comparable]:
+    prices = sample_box(search)["prices"]
+    sales = [sample_sale(search, price, days) for days, price in enumerate(prices, 3)]
+    return [*sales, sample_sale(f"{search} (for parts)", 9, 8)]
+
+
+async def pretend_older_sales(search: str, _: Condition) -> list[Comparable]:
+    return [sample_sale(f"{search} (broken, for parts)", 12, 400)]
+
+
+async def pretend_live_listings(*_: object) -> tuple[list[Comparable], int]:
+    return [], 0
+
+
+async def pretend_matching(_: dict[str, str | None], comparables: list[Comparable]) -> None:
+    for comparable in comparables:
+        if "for parts" in comparable.title:
+            comparable.used, comparable.reason = False, "For parts"
+
+
+async def pretend_price(
+    item: dict[str, str | None], comparables: Sequence[Comparable], _: int | None
+) -> PriceDecision:
+    await asyncio.sleep(RESEARCH_SECONDS / 2)
+    if sample_box(item["product"] or "").get("fails") and not item["owner_hint"]:
+        raise ResearchError("Claude is busy right now. Try again in a minute.")
+    return PriceDecision(
+        reasoning="Sample reasoning. This price is made up. Claude didn't pick it.",
+        price=float(median(c.total_price for c in comparables if c.used)),
+        web_listings=[],
+    )
+
+
+patch.multiple(
+    research,
+    lookup_product=pretend_lookup,
+    write_listing=pretend_listing,
+    recent_sales=pretend_recent_sales,
+    older_sales=pretend_older_sales,
+    live_listings=pretend_live_listings,
+    mark_bad_matches=pretend_matching,
+    decide_price=pretend_price,
+).start()
 
 app = FastAPI(lifespan=lifespan, openapi_url=None)
 app.mount("/api", api)
