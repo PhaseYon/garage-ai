@@ -37,6 +37,14 @@ async def run_queue(work: Callable[[uuid.UUID], Awaitable[None]]) -> None:
             boxes.create_task(work_on(item_id))
 
 
+async def _next_or_none() -> uuid.UUID | None:
+    try:
+        return await in_session(claim_next)
+    except Exception:
+        logger.exception("Couldn't read the queue")
+        return None
+
+
 def claim_next(session: Session) -> uuid.UUID | None:
     item = session.scalar(
         select(Item)
@@ -54,42 +62,23 @@ def claim_next(session: Session) -> uuid.UUID | None:
     return item_id
 
 
-async def put_back(item_id: uuid.UUID, until: datetime) -> None:
-    def save(session: Session) -> None:
-        item = session.get_one(Item, item_id, with_for_update=True)
-        if item.research_tries >= MAX_TRIES:
-            item.research_state = ResearchState.FAILED
-            item.research_error = TOO_BUSY
-        else:
-            item.research_state = ResearchState.WAITING
-            item.research_at = until
-        session.commit()
-
-    await in_session(save)
+def put_back(session: Session, item_id: uuid.UUID, until: datetime) -> None:
+    item = session.get_one(Item, item_id, with_for_update=True)
+    if item.research_tries >= MAX_TRIES:
+        return mark_failed(session, item_id, TOO_BUSY)
+    item.research_state = ResearchState.WAITING
+    item.research_at = until
+    session.commit()
 
 
-async def mark_failed(item_id: uuid.UUID, message: str) -> None:
-    def save(session: Session) -> None:
-        item = session.get_one(Item, item_id, with_for_update=True)
-        item.research_state = ResearchState.FAILED
-        item.research_error = message
-        session.commit()
-
-    await in_session(save)
+def mark_failed(session: Session, item_id: uuid.UUID, message: str) -> None:
+    item = session.get_one(Item, item_id, with_for_update=True)
+    item.research_state = ResearchState.FAILED
+    item.research_error = message
+    session.commit()
 
 
-async def requeue_interrupted() -> None:
-    def save(session: Session) -> None:
-        interrupted = update(Item).where(Item.research_state == ResearchState.RUNNING)
-        session.execute(interrupted.values(research_state=ResearchState.WAITING))
-        session.commit()
-
-    await in_session(save)
-
-
-async def _next_or_none() -> uuid.UUID | None:
-    try:
-        return await in_session(claim_next)
-    except Exception:
-        logger.exception("Couldn't read the queue")
-        return None
+def requeue_interrupted(session: Session) -> None:
+    interrupted = update(Item).where(Item.research_state == ResearchState.RUNNING)
+    session.execute(interrupted.values(research_state=ResearchState.WAITING))
+    session.commit()

@@ -3,8 +3,9 @@ from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont
 
-from evals.judge import judge_listing
+from evals.judge import LISTING_PROMPT, ListingVerdict
 from evals.prices import is_fair, price_once, report
+from garage_ebay.services import claude
 from garage_ebay.services.categories import match_category
 from garage_ebay.services.claude import write_listing
 
@@ -27,13 +28,12 @@ async def check_listing(case: dict[str, Any]) -> bool:
         "owner_hint": None,
     }
     listing = await write_listing([draw_box(expected["photo_text"])], facts)
-    verdict = await judge_listing(
-        {
-            "facts": {**facts, "photo_text": expected["photo_text"]},
-            "example": {"title": expected["title"], "description": expected["description"]},
-            "written": {"title": listing.title, "description": listing.paragraphs},
-        }
-    )
+    comparison = {
+        "facts": {**facts, "photo_text": expected["photo_text"]},
+        "example": {"title": expected["title"], "description": expected["description"]},
+        "written": {"title": listing.title, "description": listing.paragraphs},
+    }
+    verdict = await claude.ask(claude.SONNET, ListingVerdict, LISTING_PROMPT, comparison)
     _, decision = await price_once(case, listing.product or "")
     results = {
         "title": verdict.title_accurate and len(listing.title) <= 80,

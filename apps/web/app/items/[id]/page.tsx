@@ -6,13 +6,13 @@ import { ItemForm, OwnPrice, useItemDraft } from "@/components/item-form";
 import { ItemPhotos } from "@/components/item-photos";
 import { ItemResearch } from "@/components/item-research";
 import { ProductName } from "@/components/product-name";
-import { BigNumber, Content, ErrorText, StatusText } from "@/components/ui";
+import { BigNumber, Content, ErrorText, Loading, StatusText } from "@/components/ui";
 import { useApi } from "@/lib/hooks";
 import { canNameProduct, isEditable, itemName, money, priceLabel, STATUS_LABELS } from "@/lib/items";
-import type { Item } from "@/lib/types";
+import type { Item, ItemProps } from "@/lib/types";
 
-function ItemDetail({ item, error, onChange }: { item: Item; error?: string; onChange: (item: Item) => void }) {
-  const draft = useItemDraft(item, onChange);
+function ItemDetail({ item, error, onChange }: ItemProps & { error?: string }) {
+  const draft = useItemDraft({ item, onChange });
   return (
     <>
       <Content className="lg:grid-cols-2 lg:grid-rows-[auto_auto_auto_1fr] lg:gap-x-16">
@@ -53,6 +53,8 @@ export default function ItemPage() {
 
   if (item) return <ItemDetail item={item} error={error} onChange={update} />;
   return (
-    <Content>{error ? <ErrorText>{error}</ErrorText> : <StatusText>Loading…</StatusText>}</Content>
+    <Content>
+      <Loading error={error} />
+    </Content>
   );
 }

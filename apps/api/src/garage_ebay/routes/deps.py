@@ -5,22 +5,26 @@ from fastapi import Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from garage_ebay.db import get_session
-from garage_ebay.models import Item
+from garage_ebay.models import Base, Item
 from garage_ebay.schemas import ItemRead
-from garage_ebay.services import items as item_service
+from garage_ebay.services.items import get_preferences
 
 SessionDep = Annotated[Session, Depends(get_session, scope="function")]
 
 
+def find[Row: Base](session: Session, model: type[Row], row_id: uuid.UUID) -> Row:
+    row = session.get(model, row_id)
+    if row is None:
+        raise HTTPException(404, f"{model.__name__} not found")
+    return row
+
+
 def find_item(item_id: uuid.UUID, session: SessionDep) -> Item:
-    item = item_service.get_item(session, item_id)
-    if item is None:
-        raise HTTPException(status_code=404, detail="Item not found")
-    return item
+    return find(session, Item, item_id)
 
 
 ItemDep = Annotated[Item, Depends(find_item)]
 
 
 def read_item(session: Session, item: Item) -> ItemRead:
-    return ItemRead.build(item, item_service.get_preferences(session))
+    return ItemRead.build(item, get_preferences(session))

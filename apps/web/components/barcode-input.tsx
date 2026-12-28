@@ -7,7 +7,7 @@ import { useAction, useBrowserCheck, useIsPhone } from "@/lib/hooks";
 import { Aim, Camera, type Say } from "./camera";
 import { Icon } from "./icon";
 import { Step } from "./step";
-import { Button, inputClass, PhotoButton } from "./ui";
+import { Button, Form, inputClass, PhotoButton } from "./ui";
 
 const UNREADABLE: Say = {
   title: "No barcode found",
@@ -40,11 +40,10 @@ function BarcodeField({ onCode }: { onCode: (code: string) => void }) {
   }, []);
 
   return (
-    <form
+    <Form
       id="barcode"
       className="px-8 md:px-0"
-      onSubmit={(event) => {
-        event.preventDefault();
+      onSubmit={() => {
         if (!code.trim()) return;
         onCode(code);
         setCode("");
@@ -61,7 +60,7 @@ function BarcodeField({ onCode }: { onCode: (code: string) => void }) {
         value={code}
         onChange={(event) => setCode(event.target.value)}
       />
-    </form>
+    </Form>
   );
 }
 

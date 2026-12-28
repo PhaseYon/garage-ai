@@ -3,16 +3,11 @@
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
 import { isApprovable, isEditable, missingForApproval, NEXT_STATUSES } from "@/lib/items";
-import type { Item, Status } from "@/lib/types";
+import type { Item, ItemProps, Status } from "@/lib/types";
 import type { ItemDraft } from "./item-form";
 import { Button, Dock, ErrorText } from "./ui";
 
 const DOUBLE_TAP_MS = 600;
-
-interface ItemProps {
-  item: Item;
-  onChange: (item: Item) => void;
-}
 
 function useStatusMove({ item, onChange }: ItemProps) {
   const { busy, error, run } = useAction();
@@ -45,39 +40,29 @@ export function ArchiveButton(props: ItemProps) {
 
 function DraftDock({ item, draft }: { item: Item; draft: ItemDraft }) {
   const { busy, changed, error, save, approve } = draft;
-  const missing = missingForApproval(item);
-  const saveLabel = busy ? "Saving…" : "Save";
+  const approvable = isApprovable(item);
+  const missing = approvable && !changed && missingForApproval(item);
+  if (!approvable && !changed && !busy && !error) return null;
 
-  if (!isApprovable(item)) {
-    if (!changed && !busy && !error) return null;
-    return (
-      <Dock note={<ErrorText>{error}</ErrorText>}>
-        <Button variant="main" disabled={busy} onClick={save}>
-          {saveLabel}
-        </Button>
-      </Dock>
-    );
-  }
+  const label = !approvable ? "Save" : changed ? "Save and approve" : "Approve";
   return (
     <Dock
       note={
         <>
           <ErrorText>{error}</ErrorText>
-          {missing && !changed && (
-            <p className="text-soft">Needs {missing} before you can approve it.</p>
-          )}
+          {missing && <p className="text-soft">Needs {missing} before you can approve it.</p>}
         </>
       }
       under={
-        changed && (
+        approvable && changed && (
           <Button variant="plain" disabled={busy} onClick={save}>
             Save changes
           </Button>
         )
       }
     >
-      <Button variant="main" disabled={busy || (!!missing && !changed)} onClick={approve}>
-        {busy ? "Saving…" : changed ? "Save and approve" : "Approve"}
+      <Button variant="main" disabled={busy || !!missing} onClick={approvable ? approve : save}>
+        {busy ? "Saving…" : label}
       </Button>
     </Dock>
   );

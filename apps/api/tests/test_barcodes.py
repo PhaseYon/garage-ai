@@ -37,10 +37,7 @@ def test_invalid_barcodes(code: str, reason: str) -> None:
     assert not is_valid_barcode(code), reason
 
 
-def test_upc_a_and_its_ean_13_form_are_the_same_product() -> None:
-    assert set(same_product_codes("012345678905")) == {"012345678905", "0012345678905"}
-    assert set(same_product_codes("0012345678905")) == {"0012345678905", "012345678905"}
-
-
-def test_ean_13_without_leading_zero_has_one_form() -> None:
-    assert same_product_codes("4006381333931") == ("4006381333931",)
+def test_only_upc_a_has_a_second_form() -> None:
+    both = {"012345678905", "0012345678905"}
+    assert same_product_codes("012345678905") == same_product_codes("0012345678905") == both
+    assert same_product_codes("4006381333931") == {"4006381333931"}

@@ -1,6 +1,4 @@
-from typing import Annotated
-
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from garage_ebay.routes.deps import ItemDep, SessionDep, read_item
@@ -20,51 +18,40 @@ router = APIRouter(prefix="/items", tags=["items"])
 
 @router.post(
     "/scan",
-    status_code=status.HTTP_201_CREATED,
+    status_code=201,
     response_model=ItemRead,
-    responses={status.HTTP_409_CONFLICT: {"model": DuplicateWarning}},
+    responses={409: {"model": DuplicateWarning}},
 )
 def scan(body: ScanRequest, session: SessionDep) -> ItemRead | JSONResponse:
-    result = item_service.scan_item(session, body.upc, confirm_duplicate=body.confirm_duplicate)
-    if result.item is None:
-        warning = DuplicateWarning(
-            message="An active item already has this barcode.",
-            existing_items=[read_item(session, i) for i in result.duplicates],
-        )
-        return JSONResponse(
-            status_code=status.HTTP_409_CONFLICT, content=warning.model_dump(mode="json")
-        )
-    return read_item(session, result.item)
+    if not body.confirm_duplicate and (found := item_service.find_active(session, body.upc)):
+        warning = DuplicateWarning(existing_items=[read_item(session, item) for item in found])
+        return JSONResponse(warning.model_dump(mode="json"), 409)
+    return read_item(session, item_service.add_item(session, body.upc))
 
 
-@router.get("", response_model=list[ItemSummary])
-def list_items(
-    session: SessionDep,
-    limit: Annotated[int, Query(ge=1, le=500)] = 500,
-    offset: Annotated[int, Query(ge=0)] = 0,
-) -> list[ItemSummary]:
+@router.get("")
+def list_items(session: SessionDep) -> list[ItemSummary]:
     preferences = item_service.get_preferences(session)
-    rows = item_service.list_items(session, limit=limit, offset=offset)
-    return [ItemSummary.build(item, preferences) for item in rows]
+    return [ItemSummary.build(item, preferences) for item in item_service.list_items(session)]
 
 
-@router.post("/approve", response_model=list[ItemRead])
+@router.post("/approve")
 def approve(body: ItemIds, session: SessionDep) -> list[ItemRead]:
-    return [read_item(session, i) for i in item_service.approve_items(session, body.ids)]
+    return [read_item(session, item) for item in item_service.approve_items(session, body.ids)]
 
 
-@router.get("/{item_id}", response_model=ItemRead)
+@router.get("/{item_id}")
 def get_item(item: ItemDep, session: SessionDep) -> ItemRead:
     return read_item(session, item)
 
 
-@router.patch("/{item_id}", response_model=ItemRead)
+@router.patch("/{item_id}")
 def update_item(item: ItemDep, body: ItemUpdate, session: SessionDep) -> ItemRead:
     item_service.update_item(session, item, body.model_dump(exclude_unset=True))
     return read_item(session, item)
 
 
-@router.post("/{item_id}/status", response_model=ItemRead)
+@router.post("/{item_id}/status")
 def set_status(item: ItemDep, body: StatusUpdate, session: SessionDep) -> ItemRead:
     item_service.set_status(session, item, body.status)
     return read_item(session, item)

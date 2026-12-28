@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Button, Content, ErrorText, linkClass, OutsideLink, StatusText } from "@/components/ui";
+import { Button, Content, ErrorText, linkClass, Loading, OutsideLink, StatusText } from "@/components/ui";
 import {
   canChooseFolder,
   chooseFolder,
@@ -41,8 +41,8 @@ export default function ExportsPage() {
       <section className="grid content-start gap-4 lg:row-span-2">
         <h2>Past files</h2>
         <StatusText>{result}</StatusText>
-        <ErrorText>{action.error ?? error}</ErrorText>
-        {!exports && !error && <StatusText>Loading…</StatusText>}
+        <ErrorText>{action.error}</ErrorText>
+        <Loading error={error} done={!!exports} />
         {exports?.length === 0 && (
           <p className="text-soft">
             None yet. Approve some items, then{" "}

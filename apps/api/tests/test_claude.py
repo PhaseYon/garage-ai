@@ -5,7 +5,6 @@ from typing import Any
 
 import httpx2
 import pytest
-from pydantic import BaseModel
 
 from garage_ebay.config import get_settings
 from garage_ebay.schemas import Comparable
@@ -77,8 +76,8 @@ def test_sonnet_prices_from_good_listings_and_can_search(anthropic_reply: Reply)
     assert request["model"] == claude.SONNET
     assert request["fallbacks"] == "default"
     assert request["tools"] == [claude.WEB_SEARCH]
-    assert [row["total_price"] for row in facts["sales"]] == ["180"]
-    assert [row["total_price"] for row in facts["for_sale_now"]] == ["210"]
+    assert [row["total_price"] for row in facts["sales"]] == ["180.00"]
+    assert [row["total_price"] for row in facts["for_sale_now"]] == ["210.00"]
 
 
 def test_haiku_reads_the_photos(anthropic_reply: Reply) -> None:
@@ -133,8 +132,5 @@ def test_anthropic_errors_are_explained(
 
 
 def test_a_missing_key_is_explained() -> None:
-    class Answer(BaseModel):
-        text: str
-
     with pytest.raises(ResearchError, match=r"apps/api/\.env"):
-        asyncio.run(claude.ask(claude.HAIKU, Answer, "", {}))
+        decide()

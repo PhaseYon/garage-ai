@@ -35,17 +35,12 @@ class ItemStatus(enum.StrEnum):
     ARCHIVED = "archived"
 
 
-ACTIVE_STATUSES = frozenset(
-    {
-        ItemStatus.SCANNED,
-        ItemStatus.PHOTOGRAPHED,
-        ItemStatus.AWAITING_APPROVAL,
-        ItemStatus.APPROVED,
-        ItemStatus.EXPORTED,
-        ItemStatus.LISTED,
-        ItemStatus.FAILED,
-    }
-)
+ACTIVE_STATUSES = frozenset(ItemStatus) - {
+    ItemStatus.SOLD,
+    ItemStatus.SHIPPED,
+    ItemStatus.ENDED,
+    ItemStatus.ARCHIVED,
+}
 
 
 class ResearchState(enum.StrEnum):

@@ -1,6 +1,6 @@
-import type { Condition, Item, Status } from "./types";
+import type { Item, ResearchState, Status } from "./types";
 
-export const STATUS_LABELS: Record<Status, string> = {
+export const STATUS_LABELS = {
   scanned: "Needs photo",
   photographed: "Needs details",
   awaiting_approval: "To approve",
@@ -14,7 +14,7 @@ export const STATUS_LABELS: Record<Status, string> = {
   archived: "Archived",
 };
 
-export const CONDITION_LABELS: Record<Condition, string> = {
+export const CONDITION_LABELS = {
   new: "New sealed",
   open_box: "Open box",
   used: "Used",
@@ -59,6 +59,13 @@ export const researchFailed = (item: Item) => isDraft(item) && item.research_sta
 
 export const needsName = (item: Item) => isDraft(item) && item.research_state === "needs_name";
 
+const RESEARCH_NOTES: Partial<Record<ResearchState, string>> = {
+  waiting: "Waiting for research",
+  running: "Researching…",
+  low_confidence: "Low confidence: check the reasoning",
+  needs_name: "Needs a product name",
+};
+
 const PAUSE_TIME = new Intl.DateTimeFormat("en", {
   weekday: "short",
   hour: "numeric",
@@ -73,26 +80,13 @@ export const canNameProduct = (item: Item) =>
   item.photos.length > 0 &&
   (needsName(item) || (isPaused(item) && !item.product_name));
 
-export function researchNote(item: Item): string | null {
-  if (!isDraft(item) || !item.photos.length) return null;
-  switch (item.research_state) {
-    case "pending":
-      return null;
-    case "waiting":
-      return isPaused(item)
-        ? `Paused until ${PAUSE_TIME.format(Date.parse(item.research_at ?? ""))}: a site hit its limit`
-        : "Waiting for research";
-    case "running":
-      return "Researching…";
-    case "low_confidence":
-      return "Low confidence: check the reasoning";
-    case "needs_name":
-      return "Needs a product name";
-    case "failed":
-      return `Research failed: ${item.research_error ?? "unknown reason"}`;
-    case "ready":
-      return null;
+export function researchNote(item: Item): string | undefined {
+  if (!isDraft(item) || !item.photos.length) return undefined;
+  if (isPaused(item)) {
+    return `Paused until ${PAUSE_TIME.format(Date.parse(item.research_at ?? ""))}: a site hit its limit`;
   }
+  if (researchFailed(item)) return `Research failed: ${item.research_error ?? "unknown reason"}`;
+  return RESEARCH_NOTES[item.research_state];
 }
 
 export const isResearching = (item: Item) =>
@@ -112,16 +106,11 @@ export function statusText(item: Item): string {
     .join(" · ");
 }
 
-export const priceLabel = (item: Item) =>
-  item.price
-    ? money(item.price)
-    : isResearching(item)
-      ? isPaused(item)
-        ? "Paused"
-        : "Pricing…"
-      : researchFailed(item)
-        ? "Failed"
-        : "No price";
+export function priceLabel(item: Item): string {
+  if (item.price) return money(item.price);
+  if (isResearching(item)) return isPaused(item) ? "Paused" : "Pricing…";
+  return researchFailed(item) ? "Failed" : "No price";
+}
 
 const byStatus = (status: Status, label = STATUS_LABELS[status]) => ({
   key: status as string,

@@ -1,4 +1,5 @@
 from collections.abc import Iterable
+from contextlib import suppress
 from typing import Any
 
 import httpx
@@ -7,7 +8,6 @@ from pydantic import ValidationError
 from garage_ebay.config import get_settings
 from garage_ebay.models import Condition
 from garage_ebay.schemas import Comparable
-from garage_ebay.services.pricing import to_cents
 from garage_ebay.services.sites import Site, SiteBusyError, SiteUnavailableError
 
 UPCITEMDB = Site("UPCitemdb", "https://api.upcitemdb.com", per_minute=6, at_once=1)
@@ -115,10 +115,6 @@ def _key(value: str | None) -> str:
 def to_comparables(rows: Iterable[dict[str, Any]]) -> list[Comparable]:
     found = []
     for row in rows:
-        try:
-            comparable = Comparable.model_validate(row)
-        except ValidationError:
-            continue
-        comparable.total_price = to_cents(comparable.total_price)
-        found.append(comparable)
+        with suppress(ValidationError):
+            found.append(Comparable.model_validate(row))
     return found

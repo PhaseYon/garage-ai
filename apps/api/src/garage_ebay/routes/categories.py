@@ -8,6 +8,6 @@ from garage_ebay.services.categories import search_categories
 router = APIRouter(prefix="/categories", tags=["categories"])
 
 
-@router.get("", response_model=list[Category])
+@router.get("")
 def search(q: Annotated[str, Query(min_length=1, max_length=100)]) -> list[Category]:
     return search_categories(q)

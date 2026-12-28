@@ -4,24 +4,19 @@ import { useState } from "react";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
 import { needsName } from "@/lib/items";
-import type { Item } from "@/lib/types";
-import { Button, ErrorText, Field, inputClass } from "./ui";
+import type { Item, ItemProps } from "@/lib/types";
+import { Button, ErrorText, Field, Form, inputClass } from "./ui";
 
-export function ProductName({ item, onChange }: { item: Item; onChange: (item: Item) => void }) {
+export function ProductName({ item, onChange }: ItemProps) {
   const { busy, error, run } = useAction();
   const [name, setName] = useState("");
   const product_name = name.trim();
 
+  const findPrice = () =>
+    run(async () => onChange(await api<Item>(`/items/${item.id}/research`, "POST", { product_name })));
+
   return (
-    <form
-      className="grid max-w-sm gap-4 pt-6"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void run(async () =>
-          onChange(await api<Item>(`/items/${item.id}/research`, "POST", { product_name })),
-        );
-      }}
-    >
+    <Form className="grid max-w-sm gap-4 pt-6" onSubmit={findPrice}>
       <p>
         {needsName(item)
           ? "Couldn’t identify this box. What’s the product?"
@@ -40,6 +35,6 @@ export function ProductName({ item, onChange }: { item: Item; onChange: (item: I
         {busy ? "Starting…" : "Find price"}
       </Button>
       <ErrorText>{error}</ErrorText>
-    </form>
+    </Form>
   );
 }

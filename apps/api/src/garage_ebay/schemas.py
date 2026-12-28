@@ -3,11 +3,11 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 from garage_ebay.models import Condition, Item, ItemStatus, Preferences, ResearchState
 from garage_ebay.services.items import is_valid_barcode
-from garage_ebay.services.pricing import asking_price, payout_before_shipping
+from garage_ebay.services.pricing import asking_price, payout_before_shipping, to_cents
 
 Money = Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=2)]
 Percent = Annotated[int, Field(ge=0, le=90)]
@@ -19,6 +19,10 @@ ManualStatus = Literal[
     ItemStatus.FAILED,
     ItemStatus.ARCHIVED,
 ]
+
+
+class FromRow(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
 
 
 class ScanRequest(BaseModel):
@@ -61,7 +65,7 @@ class Comparable(BaseModel):
     title: str
     url: Annotated[str, Field(pattern=r"^https?://")]
     source: str
-    total_price: Annotated[Decimal, Field(gt=0)]
+    total_price: Annotated[Decimal, Field(gt=0), AfterValidator(to_cents)]
     sold_on: date | None = None
     condition: str | None = None
     used: bool = True
@@ -79,26 +83,19 @@ class Findings(BaseModel):
     live_total: int | None = None
 
 
-class PriceRunRead(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
+class PriceRunRead(FromRow):
     id: uuid.UUID
     hint: str | None
     comparables: list[Comparable]
     reasoning: str | None
     market_price: Decimal | None
-    created_at: datetime
 
 
-class PhotoRead(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
+class PhotoRead(FromRow):
     id: uuid.UUID
 
 
-class ItemSummary(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
+class ItemSummary(FromRow):
     id: uuid.UUID
     sku: str
     upc: str
@@ -116,10 +113,8 @@ class ItemSummary(BaseModel):
     final_price: Decimal | None
     price: Decimal | None = None
     payout: Decimal | None = None
-    export_id: uuid.UUID | None
     photos: list[PhotoRead]
     created_at: datetime
-    updated_at: datetime
 
     @classmethod
     def build(cls, item: Item, preferences: Preferences) -> Self:
@@ -135,13 +130,10 @@ class ItemRead(ItemSummary):
 
 
 class DuplicateWarning(BaseModel):
-    message: str
     existing_items: list[ItemRead]
 
 
-class ExportRead(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
+class ExportRead(FromRow):
     id: uuid.UUID
     item_count: int
     created_at: datetime
@@ -152,7 +144,5 @@ class Category(BaseModel):
     path: str
 
 
-class PreferencesModel(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
+class PreferencesModel(FromRow):
     discount_percent: Percent

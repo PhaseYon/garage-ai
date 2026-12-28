@@ -4,10 +4,10 @@ import { useState } from "react";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
 import { isEditable } from "@/lib/items";
-import type { Item } from "@/lib/types";
+import type { Item, ItemProps } from "@/lib/types";
 import { CategoryField } from "./category-field";
 import { ConditionOptions } from "./condition-options";
-import { Field, inputClass } from "./ui";
+import { Field, Form, inputClass } from "./ui";
 
 const TITLE_LIMIT = 80;
 
@@ -26,7 +26,7 @@ type Draft = Partial<Record<FieldName, string>>;
 
 export type ItemDraft = ReturnType<typeof useItemDraft>;
 
-export function useItemDraft(item: Item, onChange: (item: Item) => void) {
+export function useItemDraft({ item, onChange }: ItemProps) {
   const [draft, setDraft] = useState<Draft>({});
   const { busy, error, run } = useAction();
 
@@ -91,14 +91,7 @@ export function OwnPrice({ item, draft }: { item: Item; draft: ItemDraft }) {
 export function ItemForm({ item, draft }: { item: Item; draft: ItemDraft }) {
   const { control, value, set } = draft;
   return (
-    <form
-      id="item"
-      className="lg:col-start-2 lg:row-span-3"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void draft.save();
-      }}
-    >
+    <Form id="item" className="lg:col-start-2 lg:row-span-3" onSubmit={draft.save}>
       <fieldset disabled={!isEditable(item)} className="grid min-w-0 grid-cols-1 gap-8">
         <div className="grid grid-cols-2 gap-6">
           <Field label="Market price ($)">
@@ -128,6 +121,6 @@ export function ItemForm({ item, draft }: { item: Item; draft: ItemDraft }) {
         </Field>
         <button type="submit" hidden />
       </fieldset>
-    </form>
+    </Form>
   );
 }

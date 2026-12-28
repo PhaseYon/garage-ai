@@ -4,10 +4,10 @@ import Image from "next/image";
 import { api, uploadPhoto } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
 import { isEditable } from "@/lib/items";
-import type { Item } from "@/lib/types";
+import type { Item, ItemProps } from "@/lib/types";
 import { Button, ErrorText, PhotoButton } from "./ui";
 
-export function ItemPhotos({ item, onChange }: { item: Item; onChange: (item: Item) => void }) {
+export function ItemPhotos({ item, onChange }: ItemProps) {
   const { busy, error, run } = useAction();
 
   const add = (photo: File) => run(async () => onChange(await uploadPhoto(item.id, photo)));

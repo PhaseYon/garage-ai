@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager, suppress
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from garage_ebay.db import get_async_engine
+from garage_ebay.db import get_async_engine, in_session
 from garage_ebay.routes import categories, exports, items, photos, preferences, research
 from garage_ebay.services.items import ItemRuleError
 from garage_ebay.services.queue import requeue_interrupted, run_queue
@@ -14,7 +14,7 @@ from garage_ebay.services.research import run_research
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    await requeue_interrupted()
+    await in_session(requeue_interrupted)
     worker = asyncio.create_task(run_queue(run_research))
     yield
     worker.cancel()
@@ -31,4 +31,4 @@ for module in (items, photos, research, exports, categories, preferences):
 
 @app.exception_handler(ItemRuleError)
 def item_rule_error(_: Request, error: ItemRuleError) -> JSONResponse:
-    return JSONResponse(status_code=409, content={"detail": str(error)})
+    return JSONResponse({"detail": str(error)}, 409)

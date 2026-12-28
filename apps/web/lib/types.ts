@@ -1,15 +1,8 @@
-export type Status =
-  | "scanned"
-  | "photographed"
-  | "awaiting_approval"
-  | "approved"
-  | "exported"
-  | "listed"
-  | "sold"
-  | "shipped"
-  | "ended"
-  | "failed"
-  | "archived";
+import type { CONDITION_LABELS, STATUS_LABELS } from "./items";
+
+export type Status = keyof typeof STATUS_LABELS;
+
+export type Condition = keyof typeof CONDITION_LABELS;
 
 export type ResearchState =
   | "pending"
@@ -19,8 +12,6 @@ export type ResearchState =
   | "low_confidence"
   | "needs_name"
   | "failed";
-
-export type Condition = "new" | "open_box" | "used" | "for_parts";
 
 export interface Comparable {
   title: string;
@@ -39,7 +30,6 @@ export interface PriceRun {
   comparables: Comparable[];
   reasoning: string | null;
   market_price: string | null;
-  created_at: string;
 }
 
 export interface Item {
@@ -60,11 +50,14 @@ export interface Item {
   final_price: string | null;
   price: string | null;
   payout: string | null;
-  export_id: string | null;
   photos: { id: string }[];
   price_runs?: PriceRun[];
   created_at: string;
-  updated_at: string;
+}
+
+export interface ItemProps {
+  item: Item;
+  onChange: (item: Item) => void;
 }
 
 export interface Category {

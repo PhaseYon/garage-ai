@@ -1,15 +1,9 @@
 import type { ReactNode } from "react";
 import { Dock } from "./ui";
 
-interface StepProps {
-  title: string;
-  hint?: ReactNode;
-  above?: ReactNode;
-  view?: ReactNode;
-  under?: ReactNode;
-  action?: ReactNode;
-  children?: ReactNode;
-}
+type StepProps = { title: string } & Partial<
+  Record<"hint" | "above" | "view" | "under" | "action" | "children", ReactNode>
+>;
 
 export function Step({ title, hint, above, view, under, action, children }: StepProps) {
   return (

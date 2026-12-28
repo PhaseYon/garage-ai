@@ -26,12 +26,7 @@ export function BoxDetails({ item, onDone }: { item: Item; onDone: (box: Box) =>
   const done = () => onDone({ item, condition, photo: photo?.file });
   const pick = (file: File) => setPhoto({ file, url: URL.createObjectURL(file) });
   const photoButton = (label: string, variant: "dot" | "plain") => (
-    <PhotoButton
-      label={label}
-      useCamera={isPhone}
-      variant={variant}
-      onPick={pick}
-    />
+    <PhotoButton label={label} useCamera={isPhone} variant={variant} onPick={pick} />
   );
 
   return (

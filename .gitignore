@@ -10,34 +10,20 @@
 
 __pycache__/
 *.py[cod]
-*.egg-info/
 .venv/
-venv/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
-.coverage
-htmlcov/
-celerybeat-schedule*
 
 node_modules/
 .next/
-out/
-coverage/
 *.tsbuildinfo
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-.vercel/
 
 build/
 dist/
 *.log
 
 .vscode/
-.idea/
-*.swp
 .DS_Store
 Thumbs.db
 *:Zone.Identifier

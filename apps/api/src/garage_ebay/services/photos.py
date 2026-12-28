@@ -50,9 +50,8 @@ def delete_photo(session: Session, photo: Photo) -> Item:
     item = session.get_one(Item, photo.item_id)
     path = photo_path(photo.id)
     lock_editable(session, item)
+    item.photos.remove(photo)
     session.delete(photo)
-    session.flush()
-    session.expire(item, ["photos"])
     save_edit(session, item)
     path.unlink(missing_ok=True)
     return item

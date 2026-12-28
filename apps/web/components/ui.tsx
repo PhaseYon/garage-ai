@@ -27,6 +27,21 @@ export function Button({
   return <button type="button" className={`${VARIANTS[variant]} ${className}`} {...props} />;
 }
 
+export function Form({
+  onSubmit,
+  ...props
+}: Omit<ComponentProps<"form">, "onSubmit"> & { onSubmit: (form: HTMLFormElement) => unknown }) {
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        void onSubmit(event.currentTarget);
+      }}
+      {...props}
+    />
+  );
+}
+
 export function PhotoButton({
   label,
   onPick,
@@ -71,11 +86,7 @@ export function Dock({
   note,
   under,
   children,
-}: {
-  note?: ReactNode;
-  under?: ReactNode;
-  children?: ReactNode;
-}) {
+}: Partial<Record<"note" | "under" | "children", ReactNode>>) {
   return (
     <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] grid justify-items-center gap-2 bg-white px-8 py-2 text-center md:top-12 md:bottom-auto md:p-0">
       <div className="empty:hidden md:order-last">{note}</div>
@@ -140,6 +151,10 @@ export function StatusText({ children }: { children?: ReactNode }) {
       {children}
     </p>
   );
+}
+
+export function Loading({ error, done = false }: { error?: string; done?: boolean }) {
+  return error ? <ErrorText>{error}</ErrorText> : <StatusText>{!done && "Loading…"}</StatusText>;
 }
 
 export function OutsideLink({ href, children }: { href: string; children: ReactNode }) {

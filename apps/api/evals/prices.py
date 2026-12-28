@@ -4,8 +4,9 @@ from datetime import date, timedelta
 from statistics import median
 from typing import Any
 
-from evals.judge import ReasoningVerdict, judge_reasoning
+from evals.judge import REASONING_PROMPT, ReasoningVerdict
 from garage_ebay.schemas import Comparable
+from garage_ebay.services import claude
 from garage_ebay.services.claude import PriceDecision, decide_price, mark_bad_matches
 
 RUNS = 5
@@ -51,21 +52,20 @@ def is_consistent(prices: Sequence[float | None]) -> bool:
 async def judge(
     case: dict[str, Any], evidence: list[Comparable], price: float | None, reasoning: str
 ) -> ReasoningVerdict:
-    return await judge_reasoning(
-        {
-            "today": date.today().isoformat(),
-            "product": case["product"],
-            "condition": case["condition"],
-            "evidence": [
-                c.model_dump(mode="json", include={"title", "total_price", "sold_on"})
-                for c in evidence
-                if c.used
-            ],
-            "for_sale_now": case.get("live_total"),
-            "price": price,
-            "reasoning": reasoning,
-        }
-    )
+    facts = {
+        "today": date.today().isoformat(),
+        "product": case["product"],
+        "condition": case["condition"],
+        "evidence": [
+            c.model_dump(mode="json", include={"title", "total_price", "sold_on"})
+            for c in evidence
+            if c.used
+        ],
+        "for_sale_now": case.get("live_total"),
+        "price": price,
+        "reasoning": reasoning,
+    }
+    return await claude.ask(claude.SONNET, ReasoningVerdict, REASONING_PROMPT, facts)
 
 
 async def judge_works(case: dict[str, Any]) -> bool:

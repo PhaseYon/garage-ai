@@ -2,7 +2,6 @@ import csv
 import html
 import io
 import re
-import uuid
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -76,10 +75,6 @@ def list_exports(session: Session) -> Sequence[Export]:
     return session.scalars(
         select(Export).order_by(Export.created_at.desc(), Export.id.desc())
     ).all()
-
-
-def get_export(session: Session, export_id: uuid.UUID) -> Export | None:
-    return session.get(Export, export_id)
 
 
 def file_name(export: Export) -> str:

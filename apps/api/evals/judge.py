@@ -1,8 +1,4 @@
-from typing import Any
-
 from pydantic import BaseModel
-
-from garage_ebay.services import claude
 
 REASONING_PROMPT = """
 You check the reasoning behind a price that someone else set for an item sold on eBay in the US.
@@ -34,11 +30,3 @@ class ListingVerdict(BaseModel):
     explanation: str
     title_accurate: bool
     description_accurate: bool
-
-
-async def judge_reasoning(facts: dict[str, Any]) -> ReasoningVerdict:
-    return await claude.ask(claude.SONNET, ReasoningVerdict, REASONING_PROMPT, facts)
-
-
-async def judge_listing(facts: dict[str, Any]) -> ListingVerdict:
-    return await claude.ask(claude.SONNET, ListingVerdict, LISTING_PROMPT, facts)

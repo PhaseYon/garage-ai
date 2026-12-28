@@ -4,14 +4,12 @@ import { useState } from "react";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
 import { canNameProduct, isEditable, isResearching, money, researchFailed, researchNote } from "@/lib/items";
-import type { Comparable, Item, PriceRun } from "@/lib/types";
-import { Button, checkboxClass, ErrorText, Field, inputClass, OutsideLink, StatusText } from "./ui";
+import type { Comparable, Item, ItemProps, PriceRun } from "@/lib/types";
+import { Button, checkboxClass, ErrorText, Field, Form, inputClass, OutsideLink, StatusText } from "./ui";
 
 const MAX_RUNS = 4;
 
 const summaryClass = "flex min-h-12 cursor-pointer items-center underline underline-offset-4";
-
-const isWebLink = (url: string) => /^https?:\/\//i.test(url);
 
 const SOLD_DATE = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
 
@@ -30,7 +28,7 @@ function ComparableRow({ comparable }: { comparable: Comparable }) {
   return (
     <li className="flex justify-between gap-4">
       <span className="min-w-0 wrap-anywhere">
-        {isWebLink(url) ? <OutsideLink href={url}>{title}</OutsideLink> : title}
+        <OutsideLink href={url}>{title}</OutsideLink>
         <span className="block text-soft">{details(comparable)}</span>
       </span>
       <span className="shrink-0 text-right tabular-nums">
@@ -63,7 +61,7 @@ function Research({ run: { reasoning, comparables } }: { run: PriceRun }) {
   );
 }
 
-export function ItemResearch({ item, onChange }: { item: Item; onChange: (item: Item) => void }) {
+export function ItemResearch({ item, onChange }: ItemProps) {
   const { busy, error, run } = useAction();
   const [hint, setHint] = useState("");
   const [clearDetails, setClearDetails] = useState(false);
@@ -117,16 +115,8 @@ export function ItemResearch({ item, onChange }: { item: Item; onChange: (item: 
       )}
       {isEditable(item) && canRun && !canNameProduct(item) && (
         <details open={researchFailed(item)}>
-          <summary className={summaryClass}>
-            Wrong price or product? Try again
-          </summary>
-          <form
-            className="grid gap-6 pt-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void retry();
-            }}
-          >
+          <summary className={summaryClass}>Wrong price or product? Try again</summary>
+          <Form className="grid gap-6 pt-2" onSubmit={retry}>
             <Field label="Hint (optional)">
               <input
                 className={inputClass}
@@ -149,7 +139,7 @@ export function ItemResearch({ item, onChange }: { item: Item; onChange: (item: 
               {busy ? "Starting…" : "Research again"}
             </Button>
             <ErrorText>{error}</ErrorText>
-          </form>
+          </Form>
         </details>
       )}
     </section>

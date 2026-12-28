@@ -17,6 +17,7 @@ from garage_ebay.schemas import Category, Comparable, Findings
 from garage_ebay.services.categories import match_category
 from garage_ebay.services.claude import (
     Listing,
+    PriceDecision,
     ResearchError,
     decide_price,
     mark_bad_matches,
@@ -55,13 +56,6 @@ class Box:
     findings: Findings | None
 
 
-@dataclass(frozen=True)
-class Price:
-    amount: Decimal | None
-    reasoning: str
-    comparables: list[Comparable]
-
-
 def begin_research(
     session: Session, item: Item, hint: str | None = None, product_name: str | None = None
 ) -> None:
@@ -87,17 +81,18 @@ def begin_research(
 
 async def run_research(item_id: uuid.UUID) -> None:
     try:
-        await _identify_and_price(item_id)
+        await identify_and_price(item_id)
     except SiteBusyError as busy:
-        await put_back(item_id, busy.until)
+        await in_session(put_back, item_id, busy.until)
     except ResearchError as error:
-        await mark_failed(item_id, str(error))
+        await in_session(mark_failed, item_id, str(error))
     except Exception:
         logger.exception("Research failed for item %s", item_id)
-        await mark_failed(item_id, "Something went wrong during the research. Try again.")
+        message = "Something went wrong during the research. Try again."
+        await in_session(mark_failed, item_id, message)
 
 
-async def _identify_and_price(item_id: uuid.UUID) -> None:
+async def identify_and_price(item_id: uuid.UUID) -> None:
     if upc := await in_session(unchecked_barcode, item_id):
         await in_session(save_product_name, item_id, await lookup_product(upc))
     box = await in_session(load_box, item_id)
@@ -105,7 +100,8 @@ async def _identify_and_price(item_id: uuid.UUID) -> None:
         return
     findings = box.findings or await identify(item_id, box)
     if findings:
-        await in_session(save_price, item_id, await find_price(item_id, findings, box))
+        decision = await find_price(item_id, findings, box)
+        await in_session(save_price, item_id, findings, decision)
 
 
 async def identify(item_id: uuid.UUID, box: Box) -> Findings | None:
@@ -120,7 +116,7 @@ async def identify(item_id: uuid.UUID, box: Box) -> Findings | None:
     return findings
 
 
-async def find_price(item_id: uuid.UUID, findings: Findings, box: Box) -> Price:
+async def find_price(item_id: uuid.UUID, findings: Findings, box: Box) -> PriceDecision:
     item = {**box.facts, "product": findings.product}
     query = findings.search, findings.condition
 
@@ -150,15 +146,11 @@ async def find_price(item_id: uuid.UUID, findings: Findings, box: Box) -> Price:
         await in_session(save_findings, item_id, findings)
 
     await gather_evidence(add_recent())
-    if not enough_sales(_good_sales(findings.comparables), since=date.today() - RECENT):
+    if not enough_sales(good_sales(findings.comparables), since=date.today() - RECENT):
         await gather_evidence(add_older(), add_live())
     decision = await decide_price(item, findings.comparables, findings.live_total)
-    return Price(
-        amount=to_cents(Decimal(str(decision.price))) if decision.price else None,
-        reasoning=decision.reasoning,
-        comparables=findings.comparables
-        + to_comparables(w.model_dump() for w in decision.web_listings),
-    )
+    findings.comparables += to_comparables(w.model_dump() for w in decision.web_listings)
+    return decision
 
 
 def add_new(findings: Findings, found: Iterable[Comparable]) -> None:
@@ -166,7 +158,7 @@ def add_new(findings: Findings, found: Iterable[Comparable]) -> None:
     findings.comparables += [c for c in found if c.url not in seen]
 
 
-def _good_sales(comparables: list[Comparable]) -> list[date]:
+def good_sales(comparables: list[Comparable]) -> list[date]:
     return [c.sold_on for c in comparables if c.used and c.sold_on]
 
 
@@ -228,19 +220,22 @@ def save_findings(session: Session, item_id: uuid.UUID, findings: Findings) -> N
     session.commit()
 
 
-def save_price(session: Session, item_id: uuid.UUID, price: Price) -> None:
+def save_price(
+    session: Session, item_id: uuid.UUID, findings: Findings, decision: PriceDecision
+) -> None:
     item = lock_unfinished(session, item_id)
+    price = to_cents(Decimal(str(decision.price))) if decision.price else None
     item.price_runs.append(
         PriceRun(
             hint=item.research_hint,
-            comparables=[c.model_dump(mode="json") for c in price.comparables],
-            reasoning=price.reasoning,
-            market_price=price.amount,
+            comparables=[c.model_dump(mode="json") for c in findings.comparables],
+            reasoning=decision.reasoning,
+            market_price=price,
         )
     )
     item.research_findings = None
-    item.market_price = price.amount or item.market_price
-    confident = price.amount and enough_sales(_good_sales(price.comparables))
+    item.market_price = price or item.market_price
+    confident = price and enough_sales(good_sales(findings.comparables))
     item.research_state = ResearchState.READY if confident else ResearchState.LOW_CONFIDENCE
     refresh_draft_status(item, get_preferences(session))
     session.commit()

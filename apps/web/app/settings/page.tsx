@@ -1,7 +1,7 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
-import { Button, Content, Dock, ErrorText, Field, inputClass, StatusText } from "@/components/ui";
+import { useState } from "react";
+import { Button, Content, Dock, ErrorText, Field, Form, inputClass, Loading } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import type { Preferences } from "@/lib/types";
@@ -11,22 +11,19 @@ export default function SettingsPage() {
   const saving = useAction();
   const [saved, setSaved] = useState(false);
 
-  const save = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const values = Object.fromEntries(new FormData(event.currentTarget));
-    setSaved(false);
-    void saving.run(async () => {
+  const save = (form: HTMLFormElement) =>
+    saving.run(async () => {
+      const values = Object.fromEntries(new FormData(form));
       update(await api<Preferences>("/preferences", "PUT", values));
       setSaved(true);
     });
-  };
 
   return (
     <>
       <Content>
-        <ErrorText>{error}</ErrorText>
-        {data ? (
-          <form id="settings" className="max-w-sm" onSubmit={save} onChange={() => setSaved(false)}>
+        <Loading error={error} done={!!data} />
+        {data && (
+          <Form id="settings" className="max-w-sm" onSubmit={save} onChange={() => setSaved(false)}>
             <Field
               label="Default discount (%)"
               hint="How far below the market price to list. You can change it per item."
@@ -39,9 +36,7 @@ export default function SettingsPage() {
                 defaultValue={data.discount_percent}
               />
             </Field>
-          </form>
-        ) : (
-          !error && <StatusText>Loading…</StatusText>
+          </Form>
         )}
       </Content>
       {data && (

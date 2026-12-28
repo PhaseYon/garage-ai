@@ -1,6 +1,6 @@
+import re
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import func, select
@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 from garage_ebay.models import ACTIVE_STATUSES, Item, ItemStatus, Preferences, ResearchState
 from garage_ebay.services.pricing import asking_price
 
-BARCODE_LENGTHS = (12, 13)
 DRAFT_STATUSES = {ItemStatus.SCANNED, ItemStatus.PHOTOGRAPHED, ItemStatus.AWAITING_APPROVAL}
 APPROVABLE_STATUSES = {ItemStatus.AWAITING_APPROVAL, ItemStatus.FAILED, ItemStatus.ENDED}
 EDITABLE_STATUSES = DRAFT_STATUSES | APPROVABLE_STATUSES | {ItemStatus.APPROVED}
@@ -26,56 +25,35 @@ class ItemRuleError(Exception):
 
 
 def is_valid_barcode(code: str) -> bool:
-    if len(code) not in BARCODE_LENGTHS or not code.isascii() or not code.isdigit():
+    if not re.fullmatch(r"[0-9]{12,13}", code):
         return False
-
-    *body, check = (int(d) for d in code)
-    total = sum(d * (3 if i % 2 == 0 else 1) for i, d in enumerate(reversed(body)))
-    return (10 - total % 10) % 10 == check
+    digits = [int(digit) for digit in reversed(code)]
+    return (sum(digits[::2]) + 3 * sum(digits[1::2])) % 10 == 0
 
 
-def same_product_codes(code: str) -> tuple[str, ...]:
-    if len(code) == 12:
-        return (code, "0" + code)
-    if code.startswith("0"):
-        return (code, code[1:])
-    return (code,)
+def same_product_codes(code: str) -> set[str]:
+    ean_13 = code.zfill(13)
+    return {ean_13, ean_13.removeprefix("0")}
 
 
-@dataclass(frozen=True)
-class ScanResult:
-    item: Item | None
-    duplicates: Sequence[Item]
-
-
-def scan_item(session: Session, upc: str, *, confirm_duplicate: bool) -> ScanResult:
-    codes = same_product_codes(upc)
+def find_active(session: Session, upc: str) -> Sequence[Item]:
     session.execute(select(func.pg_advisory_xact_lock(func.hashtext(upc.zfill(13)))))
-
-    duplicates = session.scalars(
+    return session.scalars(
         select(Item)
-        .where(Item.upc.in_(codes), Item.status.in_(ACTIVE_STATUSES))
+        .where(Item.upc.in_(same_product_codes(upc)), Item.status.in_(ACTIVE_STATUSES))
         .order_by(Item.created_at)
     ).all()
 
-    if duplicates and not confirm_duplicate:
-        return ScanResult(item=None, duplicates=duplicates)
 
+def add_item(session: Session, upc: str) -> Item:
     item = Item(upc=upc, research_state=ResearchState.WAITING, research_at=func.now())
     session.add(item)
     session.commit()
-    session.refresh(item)
-    return ScanResult(item=item, duplicates=duplicates)
+    return item
 
 
-def list_items(session: Session, *, limit: int, offset: int) -> Sequence[Item]:
-    return session.scalars(
-        select(Item).order_by(Item.created_at.desc(), Item.id.desc()).limit(limit).offset(offset)
-    ).all()
-
-
-def get_item(session: Session, item_id: uuid.UUID) -> Item | None:
-    return session.get(Item, item_id)
+def list_items(session: Session) -> Sequence[Item]:
+    return session.scalars(select(Item).order_by(Item.created_at.desc(), Item.id.desc())).all()
 
 
 def get_preferences(session: Session) -> Preferences:
