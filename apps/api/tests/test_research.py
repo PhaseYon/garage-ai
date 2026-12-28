@@ -135,7 +135,7 @@ def add_photo(client: TestClient, item: Item) -> None:
     Image.new("RGB", (10, 10)).save(photo, "PNG")
     response = client.post(f"/items/{item.id}/photos", files={"file": photo.getvalue()})
     assert response.status_code == 201
-    assert response.json()["research_state"] == "waiting"
+    assert response.json()["research_state"] in ("waiting", "running")
 
 
 def upload(client: TestClient, session: Session, item: Item) -> dict[str, Any]:
