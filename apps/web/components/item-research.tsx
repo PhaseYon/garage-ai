@@ -88,7 +88,7 @@ export function ItemResearch({ item, onChange }: ItemProps) {
       {researchFailed(item) && (
         <p>
           {canRun ? "Run it again, or set" : "Set"} your own price at the top and fill in the listing.
-          {latest && " This is from the last run that worked."}
+          {latest?.market_price && " This is from the last run that worked."}
         </p>
       )}
       {latest && <Research run={latest} />}

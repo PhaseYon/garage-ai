@@ -44,6 +44,7 @@ from garage_ebay.services.sites import SiteBusyError, SiteUnavailableError
 
 MAX_RUNS = 4
 MAX_PHOTOS = 3
+NO_PRICE = "No price found for this product or a similar one."
 
 logger = logging.getLogger(__name__)
 
@@ -237,6 +238,9 @@ def save_price(
     item.market_price = price or item.market_price
     confident = price and enough_sales(good_sales(findings.comparables))
     item.research_state = ResearchState.READY if confident else ResearchState.LOW_CONFIDENCE
+    if not price:
+        item.research_state = ResearchState.FAILED
+        item.research_error = NO_PRICE
     refresh_draft_status(item, get_preferences(session))
     session.commit()
 

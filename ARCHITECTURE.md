@@ -79,7 +79,7 @@ Every box waits in a queue, which is just the `items` table: `research_state` is
 5. **Price:** Sonnet decides the market price and explains it. It can search the web if it's still unsure.
 6. **Your price:** `services/pricing.py` takes off the discount and works out the fees.
 
-Home and the item page refresh every 5 seconds and show the result. With fewer than 3 good sales, it's marked low confidence.
+Home and the item page refresh every 5 seconds and show the result. With fewer than 3 good sales, it's marked low confidence. With no price at all, the research fails.
 
 **When something goes wrong**
 
@@ -87,7 +87,7 @@ Home and the item page refresh every 5 seconds and show the result. With fewer t
 | --- | --- |
 | A site's limit for the minute is used up | The next request waits its turn |
 | A site still says "too many requests" | The box waits until the site allows more. After 3 tries it's marked failed |
-| A sold-price site is down or out of requests for the month | The other site is used. If neither has a usable listing, Sonnet gets one web search |
+| A sold-price site is down or out of requests for the month | The other site is used. With fewer than 3 good sales, Sonnet may search the web up to 3 times |
 | Pricing fails | The title and description are kept, and you can try again or type a price |
 | The app restarts | Unfinished boxes go back in the queue |
 

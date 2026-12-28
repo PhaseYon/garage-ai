@@ -16,6 +16,7 @@ from garage_ebay.config import get_settings
 from garage_ebay.models import Item, ItemStatus, PriceRun, ResearchState
 from garage_ebay.services import claude, queue, research
 from garage_ebay.services.claude import ResearchError
+from garage_ebay.services.research import NO_PRICE
 from tests.conftest import FakeSites
 
 LOOKUP = "/prod/trial/lookup"
@@ -222,6 +223,17 @@ def test_web_search_alone_is_low_confidence(
     assert (body["research_state"], body["market_price"]) == ("low_confidence", "99.00")
     assert [c["source"] for c in body["price_runs"][0]["comparables"]] == ["Shop"]
     assert sites.paths == [LOOKUP]
+
+
+def test_no_price_fails_and_keeps_the_reasoning(
+    client: TestClient, session: Session, item: Item, fake: FakeClaude
+) -> None:
+    fake.price = claude.PriceDecision(reasoning="Nothing similar.", price=None, web_listings=[])
+
+    body = upload(client, session, item)
+
+    assert (body["research_state"], body["research_error"]) == ("failed", NO_PRICE)
+    assert body["price_runs"][0]["reasoning"] == "Nothing similar."
 
 
 def test_the_listing_is_kept_when_pricing_fails(
