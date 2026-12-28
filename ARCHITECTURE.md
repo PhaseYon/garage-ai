@@ -87,7 +87,7 @@ Home and the item page refresh every 5 seconds and show the result. With fewer t
 | --- | --- |
 | A site's limit for the minute is used up | The next request waits its turn |
 | A site still says "too many requests" | The box waits until the site allows more. After 3 tries it's marked failed |
-| A sold-price site is down or out of requests for the month | The other site is used, then web search |
+| A sold-price site is down or out of requests for the month | The other site is used. If neither has a usable listing, Sonnet gets one web search |
 | Pricing fails | The title and description are kept, and you can try again or type a price |
 | The app restarts | Unfinished boxes go back in the queue |
 

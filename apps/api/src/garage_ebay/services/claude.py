@@ -19,7 +19,7 @@ SONNET = "claude-sonnet-5-6"
 WEB_SEARCH = {
     "type": "web_search_20260318",
     "name": "web_search",
-    "max_uses": 3,
+    "max_uses": 1,
     "allowed_callers": ["direct"],
     "user_location": {"type": "approximate", "country": "US"},
 }
@@ -77,7 +77,13 @@ afterwards, so don't lower the price to sell faster.
 - Recent sales are the strongest evidence, older sales are weaker, and asking prices are weakest.
 - Ignore prices that are far out of line with the rest, and say that you did.
 - live_total is how many are for sale now. Many for sale with few sales means a lower price.
-- Search the web only if the evidence is too thin or contradictory to settle on a price.
+
+WEB SEARCH IS A LAST RESORT. The owner pays for every search.
+- NEVER search if any sale or listing you were given can support a price, even a weak one. Thin, old
+  or contradictory evidence is NOT a reason to search: decide from it and say what is uncertain.
+- NEVER search "just in case", to double-check, to confirm a price or to add detail.
+- Search ONLY if it is impossible to derive a price without it. You get one search, so make it
+  specific. If it doesn't settle the price, use null.
 
 Answer with:
 - reasoning: two to four short plain sentences for the owner: which evidence decided the price and
@@ -168,7 +174,7 @@ async def decide_price(
         "for_sale_now": [row for row in evidence if not row["sold_on"]],
         "live_total": live_total,
     }
-    options: dict[str, Any] = {"tools": [WEB_SEARCH]} if search_web else {}
+    options: dict[str, Any] = {"tools": [WEB_SEARCH]} if search_web and not evidence else {}
     return await ask(SONNET, PriceDecision, PRICE_PROMPT, facts, **options)
 
 

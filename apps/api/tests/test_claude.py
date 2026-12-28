@@ -65,7 +65,7 @@ def decide(*comparables: Comparable) -> claude.PriceDecision:
     return asyncio.run(claude.decide_price({"product": "Sony"}, comparables, 12))
 
 
-def test_sonnet_prices_from_good_listings_and_can_search(anthropic_reply: Reply) -> None:
+def test_sonnet_prices_from_good_listings_without_searching(anthropic_reply: Reply) -> None:
     requests = anthropic_reply("Let me check.", PRICE)
 
     decision = decide(sale("180"), sale("5", used=False), sale("210", sold_on=None))
@@ -75,9 +75,29 @@ def test_sonnet_prices_from_good_listings_and_can_search(anthropic_reply: Reply)
     facts = json.loads(request["messages"][0]["content"][0]["text"])
     assert request["model"] == claude.SONNET
     assert request["fallbacks"] == "default"
-    assert request["tools"] == [claude.WEB_SEARCH]
+    assert "tools" not in request
     assert [row["total_price"] for row in facts["sales"]] == ["180.00"]
     assert [row["total_price"] for row in facts["for_sale_now"]] == ["210.00"]
+
+
+@pytest.mark.parametrize(
+    ("comparables", "can_search"),
+    [
+        ([], True),
+        ([sale("5", used=False)], True),
+        ([sale("180")], False),
+        ([sale("210", sold_on=None)], False),
+    ],
+)
+def test_sonnet_can_search_once_only_when_nothing_supports_a_price(
+    anthropic_reply: Reply, comparables: list[Comparable], can_search: bool
+) -> None:
+    requests = anthropic_reply(PRICE)
+
+    decide(*comparables)
+
+    tools = requests[0].get("tools", [])
+    assert [tool["max_uses"] for tool in tools] == ([1] if can_search else [])
 
 
 def test_haiku_reads_the_photos(anthropic_reply: Reply) -> None:
