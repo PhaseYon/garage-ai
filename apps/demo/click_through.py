@@ -9,7 +9,7 @@ from playwright.sync_api import Browser, Error, Frame, Locator, Page, expect, sy
 URL = "http://localhost:3100"
 DEMO = Path(__file__).resolve().parent
 FAILURE = DEMO / "data/failure.png"
-RESEARCH_MS = 15_000
+RESEARCH_MS = 20_000
 FILTER_BUTTON = "main [popovertarget=filter-menu]:not([aria-pressed])"
 
 steps = 0
@@ -322,6 +322,17 @@ def check_desktop(app: Frame) -> None:
         save_box(app)
 
 
+def check_simulation(page: Page, app: Frame) -> None:
+    with step(app, "the simulation shows every step up to the price"):
+        if app is page.main_frame:
+            page.get_by_text(re.compile("What.s happening")).click()
+        page.get_by_role("button", name="Simulate a box").click()
+        for text in ("Looking up barcode", "Reading the photo", "Fetching sales", "bad matches"):
+            see(page.main_frame, re.compile(text), RESEARCH_MS)
+        see(page.main_frame, "Market price $205", RESEARCH_MS)
+        see(app, "$174.25", RESEARCH_MS)
+
+
 def open_page(browser: Browser, path: str) -> Page:
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     page.set_default_timeout(8_000)
@@ -347,7 +358,10 @@ def main() -> None:
         check_item(phone)
         check_selling(phone)
         check_other_pages(phone)
-        check_desktop(open_page(browser, "/").main_frame)
+        check_simulation(page, phone)
+        desktop = open_page(browser, "/")
+        check_desktop(desktop.main_frame)
+        check_simulation(desktop, desktop.main_frame)
         browser.close()
     if browser_errors:
         sys.exit(f"Browser errors: {browser_errors}")

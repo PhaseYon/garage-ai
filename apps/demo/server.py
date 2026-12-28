@@ -1,7 +1,8 @@
 import asyncio
 import json
 import shutil
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -31,8 +32,15 @@ STATIC = Path(__file__).parent / "static"
 BOXES: dict[str, dict[str, Any]] = {
     box["upc"]: box for box in json.loads((STATIC / "boxes.json").read_text())
 }
-RESEARCH_SECONDS = 5
+STEP_SECONDS = 1.5
+UNKNOWN = "Unknown box"
+SCRIPTS = (
+    b'<head><script src="/demo/camera.js"></script>'
+    b'<script type="module" src="/demo/activity.js"></script>'
+)
 PAGE_HEADERS = ("content-type", "cache-control", "location", "vary")
+
+logs: dict[str, list[dict[str, str | None]]] = {}
 
 settings = get_settings()
 settings.database_url = (
@@ -58,14 +66,37 @@ def sample_sale(title: str, price: int, days_ago: int) -> Comparable:
     )
 
 
+def start_log(name: str | None, kept: Sequence[dict[str, str | None]] = ()) -> None:
+    logs.pop(name or UNKNOWN, None)
+    logs[name or UNKNOWN] = list(kept)
+
+
+@asynccontextmanager
+async def step(name: str | None, who: str, doing: str) -> AsyncIterator[dict[str, str | None]]:
+    entry: dict[str, str | None] = {"who": who, "doing": doing, "result": None}
+    logs.setdefault(name or UNKNOWN, []).append(entry)
+    await asyncio.sleep(STEP_SECONDS)
+    try:
+        yield entry
+    except ResearchError as error:
+        entry["result"] = str(error)
+        raise
+
+
 async def pretend_lookup(upc: str) -> str | None:
     box = BOXES.get(upc, {"title": "Sample Product"})
-    return None if box.get("unknown") else box["title"]
+    name = None if box.get("unknown") else box["title"]
+    start_log(name)
+    async with step(name, "UPCitemdb", f"Looking up barcode {upc}") as entry:
+        entry["result"] = f"Found {name}" if name else "Not found"
+    return name
 
 
 async def pretend_listing(_: Sequence[bytes], facts: dict[str, str | None]) -> Listing:
-    await asyncio.sleep(RESEARCH_SECONDS / 2)
     name = facts["product_name"]
+    start_log(name, [e for e in logs.get(name or UNKNOWN, []) if e["who"] == "UPCitemdb"])
+    async with step(name, "Haiku", "Reading the photo and writing the listing") as entry:
+        entry["result"] = f"Search eBay sales for “{name}”" if name else "No idea what this is"
     return Listing(
         box_text="",
         product=name,
@@ -79,32 +110,47 @@ async def pretend_listing(_: Sequence[bytes], facts: dict[str, str | None]) -> L
 async def pretend_recent_sales(search: str, _: Condition) -> list[Comparable]:
     prices = sample_box(search)["prices"]
     sales = [sample_sale(search, price, days) for days, price in enumerate(prices, 3)]
+    async with step(search, "SoldComps", "Fetching sales from the last 90 days") as entry:
+        entry["result"] = f"{len(sales) + 1} sales"
     return [*sales, sample_sale(f"{search} (for parts)", 9, 8)]
 
 
 async def pretend_older_sales(search: str, _: Condition) -> list[Comparable]:
+    async with step(search, "CompsAPI", "Too few sales. Fetching the last 3 years") as entry:
+        entry["result"] = "1 sale"
     return [sample_sale(f"{search} (broken, for parts)", 12, 400)]
 
 
-async def pretend_live_listings(*_: object) -> tuple[list[Comparable], int]:
+async def pretend_live_listings(search: str, _: Condition) -> tuple[list[Comparable], int]:
+    async with step(search, "CompsAPI", "Fetching listings for sale now") as entry:
+        entry["result"] = "None for sale"
     return [], 0
 
 
-async def pretend_matching(_: dict[str, str | None], comparables: list[Comparable]) -> None:
-    for comparable in comparables:
-        if "for parts" in comparable.title:
-            comparable.used, comparable.reason = False, "For parts"
+async def pretend_matching(item: dict[str, str | None], comparables: list[Comparable]) -> None:
+    if not comparables:
+        return
+    async with step(item["product"], "Haiku", "Checking for bad matches") as entry:
+        for comparable in comparables:
+            if "for parts" in comparable.title:
+                comparable.used, comparable.reason = False, "For parts"
+        good = sum(c.used for c in comparables)
+        entry["result"] = f"Kept {good}, removed {len(comparables) - good} sold for parts"
 
 
 async def pretend_price(
     item: dict[str, str | None], comparables: Sequence[Comparable], _: int | None
 ) -> PriceDecision:
-    await asyncio.sleep(RESEARCH_SECONDS / 2)
-    if sample_box(item["product"] or "").get("fails") and not item["owner_hint"]:
-        raise ResearchError("Claude is busy right now. Try again in a minute.")
+    prices = [c.total_price for c in comparables if c.used]
+    doing = f"Deciding the price from {len(prices)} good sales, ${min(prices)} to ${max(prices)}"
+    async with step(item["product"], "Sonnet", doing) as entry:
+        if sample_box(item["product"] or "").get("fails") and not item["owner_hint"]:
+            raise ResearchError("Claude is busy right now. Try again in a minute.")
+        price = median(prices)
+        entry["result"] = f"Market price ${price}"
     return PriceDecision(
         reasoning="Sample reasoning. This price is made up. Claude didn't pick it.",
-        price=float(median(c.total_price for c in comparables if c.used)),
+        price=float(price),
         web_listings=[],
     )
 
@@ -131,8 +177,15 @@ def phone() -> FileResponse:
     return FileResponse(STATIC / "phone.html")
 
 
+@app.get("/activity")
+def activity() -> dict[str, Any]:
+    name = next(reversed(logs), None)
+    return {"name": name, "steps": logs.get(name or "", [])}
+
+
 @app.post("/reset", status_code=204)
 def reset() -> None:
+    logs.clear()
     with get_engine().begin() as connection:
         connection.execute(text("TRUNCATE items, exports, preferences CASCADE"))
     shutil.rmtree(settings.photo_dir, ignore_errors=True)
@@ -148,7 +201,7 @@ async def web_page(request: Request) -> Response:
         return Response("Still starting. Refresh in a few seconds.", 503)
     content = page.content
     if page.headers.get("content-type", "").startswith("text/html"):
-        content = content.replace(b"<head>", b'<head><script src="/demo/camera.js"></script>', 1)
+        content = content.replace(b"<head>", SCRIPTS, 1)
     kept = {name: page.headers[name] for name in PAGE_HEADERS if name in page.headers}
     return Response(content, page.status_code, kept)
 

@@ -83,6 +83,8 @@ Open http://localhost:3100/phone. Click a box and the pretend phone scans it. "R
 
 The test app shows the same screens as the real app but has its own database and photos, so it can't touch your real items. Prices are made up, and nothing is sent to Claude or the lookup sites. Both apps can run at the same time.
 
+Open **What’s happening** and press **Simulate a box** to watch one box go from barcode to price, step by step. The steps are scripted.
+
 To check that every screen still works, start the test app and run the click-through test. It deletes the boxes in the test app first.
 
 ```bash
