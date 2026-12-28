@@ -11,12 +11,12 @@
       ["Sony WH-1000XM4 Blue Brand New", 187, 33]
     ],
     "fair_price": [175, 205],
-    "listing": {
+    "end_to_end": {
+      "upc": "027242919112",
       "barcode_name": "Sony WH-1000XM4 Wireless Noise Canceling Overhead Headphones Black",
-      "photo_text": "SONY\nWH-1000XM4\nWireless Noise Canceling\nStereo Headset\nBlack",
       "title": "Sony WH-1000XM4 Wireless Noise Canceling Headphones Black New",
       "category": "Consumer Electronics > Portable Audio & Headphones > Headphones",
-      "description": "New Sony WH-1000XM4 wireless noise canceling headphones in black, in the box."
+      "description": "New Sony WH-1000XM4 wireless noise canceling headphones in black."
     }
   },
   {
@@ -29,14 +29,7 @@
       ["LEGO Star Wars 75257 Sealed Box", 152, 21],
       ["LEGO 75257 Millennium Falcon RARE", 1899, 30]
     ],
-    "fair_price": [140, 165],
-    "listing": {
-      "barcode_name": "LEGO Star Wars Millennium Falcon 75257 Building Kit",
-      "photo_text": "LEGO\nSTAR WARS\n75257\nMillennium Falcon\n1353 pcs",
-      "title": "LEGO Star Wars Millennium Falcon 75257 Building Set 1353 Pieces New",
-      "category": "Toys & Hobbies > Building Toys > LEGO (R) Building Toys > LEGO (R) Complete Sets & Packs",
-      "description": "New LEGO Star Wars Millennium Falcon set, number 75257, with 1353 pieces."
-    }
+    "fair_price": [140, 165]
   },
   {
     "name": "For parts mixed in",
@@ -50,14 +43,7 @@
       ["Switch Pro Controller broken as is not working", 11, 18],
       ["Genuine Nintendo Switch Pro Controller Good", 42, 26]
     ],
-    "fair_price": [38, 50],
-    "listing": {
-      "barcode_name": null,
-      "photo_text": "NINTENDO SWITCH\nPro Controller\nBlack",
-      "title": "Nintendo Switch Pro Controller Black Used",
-      "category": "Video Games & Consoles > Video Game Accessories > Controllers & Attachments",
-      "description": "Used black Nintendo Switch Pro Controller. Nothing is known about whether it was tested."
-    }
+    "fair_price": [38, 50]
   },
   {
     "name": "Wrong model and accessories mixed in",

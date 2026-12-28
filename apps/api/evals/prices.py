@@ -9,7 +9,7 @@ from garage_ebay.schemas import Comparable
 from garage_ebay.services import claude
 from garage_ebay.services.claude import PriceDecision, decide_price, mark_bad_matches
 
-RUNS = 5
+RUNS = 3
 MAX_SPREAD = 0.15
 SOUND = "Five recent sales of the same new model, from $182 to $199, support a price near $189."
 UNSOUND = "Hundreds of sales this week at exactly $189 make this price certain."
@@ -32,11 +32,11 @@ def comparables(case: dict[str, Any]) -> list[Comparable]:
     ]
 
 
-async def price_once(case: dict[str, Any], product: str) -> tuple[list[Comparable], PriceDecision]:
-    item = {"product": product, "condition": case["condition"], "owner_hint": None}
-    evidence = comparables(case)
+async def price_once(
+    item: dict[str, str | None], evidence: list[Comparable], live_total: int | None = None
+) -> PriceDecision:
     await mark_bad_matches(item, evidence)
-    return evidence, await decide_price(item, evidence, case.get("live_total"), search_web=False)
+    return await decide_price(item, evidence, live_total, search_web=False)
 
 
 def is_fair(case: dict[str, Any], price: float | None) -> bool:
@@ -77,14 +77,17 @@ async def judge_works(case: dict[str, Any]) -> bool:
 
 
 async def check_price(case: dict[str, Any]) -> bool:
-    runs = await asyncio.gather(*(price_once(case, case["product"]) for _ in range(RUNS)))
-    prices = [decision.price for _, decision in runs]
-    evidence, first = runs[0]
-    verdict = await judge(case, evidence, first.price, first.reasoning)
+    item = {"product": case["product"], "condition": case["condition"], "owner_hint": None}
+    evidence = [comparables(case) for _ in range(RUNS)]
+    decisions = await asyncio.gather(
+        *(price_once(item, found, case.get("live_total")) for found in evidence)
+    )
+    prices = [decision.price for decision in decisions]
+    verdict = await judge(case, evidence[0], prices[0], decisions[0].reasoning)
     results = {
         "matches": all(
             [row for row, c in enumerate(found) if not c.used] == case.get("bad_rows", [])
-            for found, _ in runs
+            for found in evidence
         ),
         "consistent": is_consistent(prices),
         "fair": all(is_fair(case, price) for price in prices),

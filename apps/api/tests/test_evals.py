@@ -10,7 +10,7 @@ from evals import judge, prices
 from garage_ebay.services import claude
 from garage_ebay.services.categories import match_category
 
-LISTINGS = [case["listing"] for case in evals.CASES if "listing" in case]
+END_TO_END = evals.CASES[0]["end_to_end"]
 
 
 class FakeClaude:
@@ -18,7 +18,8 @@ class FakeClaude:
         self.calls: Counter[type[BaseModel]] = Counter()
         self.price_factor = 1.0
         self.judge_is_strict = True
-        self.category = ""
+        self.category = END_TO_END["category"]
+        self.search = "sony wh-1000xm4"
 
     async def ask(
         self, _: str, answer: type[BaseModel], __: str, facts: Any, *___: Any, **options: Any
@@ -33,15 +34,14 @@ class FakeClaude:
                 explanation="Fine.", title_accurate=True, description_accurate=True
             )
         if answer is claude.Listing:
-            wanted = next(x for x in LISTINGS if x["barcode_name"] == facts["product_name"])
-            product = next(c["product"] for c in evals.CASES if c.get("listing") == wanted)
+            assert facts["product_name"] == END_TO_END["barcode_name"]
             return claude.Listing(
-                box_text=wanted["photo_text"],
-                product=product,
-                search=product,
-                title=wanted["title"],
-                paragraphs=[wanted["description"]],
-                category_path=self.category or wanted["category"],
+                box_text="",
+                product=evals.CASES[0]["product"],
+                search=self.search,
+                title=END_TO_END["title"],
+                paragraphs=[END_TO_END["description"]],
+                category_path=self.category,
             )
         case = next(c for c in evals.CASES if c["product"] == facts["item"]["product"])
         if answer is claude.BadMatches:
@@ -58,33 +58,39 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeClaude:
     return fake
 
 
-def run_evals() -> object:
-    with pytest.raises(SystemExit) as finished:
-        asyncio.run(evals.main())
-    return finished.value.code
+def run_evals(*words: str) -> str | None:
+    try:
+        asyncio.run(evals.main(words))
+    except SystemExit as stopped:
+        return str(stopped.code)
+    return None
 
 
-def test_good_answers_pass(fake: FakeClaude) -> None:
-    assert run_evals() == 0
-    assert fake.calls.total() == 91
+@pytest.mark.parametrize(
+    ("words", "calls"),
+    [([], 13), (["all"], 55), (["end", "to", "end"], 6), (["parts"], 9)],
+)
+def test_good_answers_pass(fake: FakeClaude, words: list[str], calls: int) -> None:
+    assert run_evals(*words) is None
+    assert fake.calls.total() == calls
 
 
-def test_consistently_wrong_prices_fail(
-    fake: FakeClaude, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_an_unknown_name_costs_nothing(fake: FakeClaude) -> None:
+    assert "Almost no data" in str(run_evals("typo"))
+    assert not fake.calls
+
+
+def test_a_wrong_price_stops_the_run(fake: FakeClaude) -> None:
     fake.price_factor = 3
 
-    assert run_evals() == 1
-    assert "0 of 10 checks passed" in capsys.readouterr().out
+    assert "0 of 2 passed" in str(run_evals())
+    assert fake.calls.total() == 6
 
 
-def test_a_wrong_category_fails_only_the_listings(
-    fake: FakeClaude, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_a_wrong_category_stops_the_run(fake: FakeClaude) -> None:
     fake.category = "Books & Magazines > Books"
 
-    assert run_evals() == 1
-    assert "7 of 10 checks passed" in capsys.readouterr().out
+    assert "0 of 2 passed" in str(run_evals())
 
 
 def test_a_judge_that_accepts_anything_stops_the_run(fake: FakeClaude) -> None:
@@ -102,7 +108,17 @@ def test_consistent_prices(answers: list[float | None], consistent: bool) -> Non
     assert prices.is_consistent(answers) == consistent
 
 
-def test_the_example_listings_are_valid() -> None:
-    for listing in LISTINGS:
-        assert len(listing["title"]) <= 80
-        assert match_category(listing["category"])
+def test_the_example_listing_is_valid() -> None:
+    assert len(END_TO_END["title"]) <= 80
+    assert match_category(END_TO_END["category"])
+
+
+def test_the_mocked_sites_use_the_barcode_and_the_search(
+    fake: FakeClaude, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run_evals("end to end")
+    assert "4 sales found" in capsys.readouterr().out
+
+    fake.search = "sony wh-1000xm4 overhead noise canceling"
+    run_evals("end to end")
+    assert "0 sales found" in capsys.readouterr().out

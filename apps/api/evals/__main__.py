@@ -1,22 +1,49 @@
 import asyncio
 import json
 import sys
+from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
+from typing import Any
 
-from evals.listings import check_listing
+from evals.end_to_end import check_end_to_end
 from evals.prices import check_price, judge_works
 
 CASES = json.loads((Path(__file__).parent / "cases.json").read_text())
+QUICK_PRICE_TEST = "Wrong model and accessories mixed in"
+
+Test = tuple[str, Callable[[dict[str, Any]], Awaitable[bool]], dict[str, Any]]
+
+END_TO_END_TESTS: list[Test] = [
+    (f"End to end: {case['product']}", check_end_to_end, case)
+    for case in CASES
+    if "end_to_end" in case
+]
+PRICE_TESTS: list[Test] = [(case["name"], check_price, case) for case in CASES]
 
 
-async def main() -> None:
+def choose(words: Sequence[str]) -> list[Test]:
+    if not words:
+        return END_TO_END_TESTS + [test for test in PRICE_TESTS if test[0] == QUICK_PRICE_TEST]
+    if list(words) == ["all"]:
+        return END_TO_END_TESTS + PRICE_TESTS
+    wanted = " ".join(words).lower()
+    return [test for test in END_TO_END_TESTS + PRICE_TESTS if wanted in test[0].lower()]
+
+
+async def main(words: Sequence[str]) -> None:
+    tests = choose(words)
+    if not tests:
+        names = "\n  ".join(name for name, *_ in END_TO_END_TESTS + PRICE_TESTS)
+        sys.exit(f"No test has that name. Pick one of these, or all:\n  {names}")
     if not await judge_works(CASES[0]):
         sys.exit("FAIL  The judge accepted bad reasoning or rejected good reasoning. Fix it first.")
-    results = [await check_price(case) for case in CASES]
-    results += [await check_listing(case) for case in CASES if "listing" in case]
-    print(f"\n{sum(results)} of {len(results)} checks passed.")
-    sys.exit(not all(results))
+    for done, (name, check, case) in enumerate(tests):
+        if not await check(case):
+            sys.exit(
+                f"\nStopped at the first failure. {done} of {len(tests)} passed before {name}."
+            )
+    print(f"\nAll {len(tests)} passed.")
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    asyncio.run(main(sys.argv[1:]))
