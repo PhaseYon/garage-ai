@@ -24,6 +24,8 @@ From `apps/api`: `uv run ruff check . ../demo && uv run ruff format --check . ..
 
 From `apps/web`: `pnpm lint && pnpm typecheck && pnpm build`
 
+GitHub runs these same checks on every push, in `.github/workflows/ci.yml`. If you change a command here, change it there too.
+
 After changing a screen, restart the test app, then from `apps/api`: `uv run --with playwright python ../demo/click_through.py`. It clicks through the whole app in about a minute and **deletes the test app's boxes**. The first time, run `uv run --with playwright playwright install firefox`.
 
 `uv run python -m evals` tests the prices and listings with real Claude calls. **It costs money, so only the owner runs it.**

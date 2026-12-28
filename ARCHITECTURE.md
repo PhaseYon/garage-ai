@@ -102,4 +102,4 @@ Failed attempts don't use up a retry, but Anthropic may still charge for them.
 - **`data/draft-header.csv` is eBay's own header,** byte for byte. A test fails if it changes.
 - **`data/categories.csv.gz` is eBay's US category list** from June 2026. Replace it when eBay publishes a new one.
 
-See [apps/api/README.md](apps/api/README.md) for tests, checks and database changes.
+See [apps/api/README.md](apps/api/README.md) for tests, checks and database changes. GitHub runs the checks on every push and marks the commit with a tick or a cross. It never deploys anything or calls Claude or the lookup sites.
