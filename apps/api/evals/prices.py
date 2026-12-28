@@ -1,40 +1,17 @@
 import asyncio
-import json
-import sys
+from collections.abc import Sequence
 from datetime import date, timedelta
-from pathlib import Path
 from statistics import median
 from typing import Any
 
-from pydantic import BaseModel
-
+from evals.judge import ReasoningVerdict, judge_reasoning
 from garage_ebay.schemas import Comparable
-from garage_ebay.services.claude import (
-    SONNET,
-    PriceDecision,
-    ask,
-    decide_price,
-    mark_bad_matches,
-)
+from garage_ebay.services.claude import PriceDecision, decide_price, mark_bad_matches
 
 RUNS = 5
 MAX_SPREAD = 0.15
-CASES = json.loads((Path(__file__).parent / "cases.json").read_text())
-JUDGE_PROMPT = """
-You check a price that someone else suggested for an item sold on eBay in the US. You see the
-evidence they had, their price and their reasoning. The price should be what a buyer would normally
-pay today, including shipping, for this product in this condition.
-
-Reject it if the evidence doesn't support it: it is clearly too high or too low, it follows a wrong
-product, a broken item or an extreme price, or it treats old sales or asking prices as if they were
-recent sales. Thin evidence is fine if the reasoning admits it and the price fits what there is.
-Explain the verdict in one or two sentences.
-"""
-
-
-class Verdict(BaseModel):
-    explanation: str
-    reasonable: bool
+SOUND = "Five recent sales of the same new model, from $182 to $199, support a price near $189."
+UNSOUND = "Hundreds of sales this week at exactly $189 make this price certain."
 
 
 def comparables(case: dict[str, Any]) -> list[Comparable]:
@@ -54,63 +31,72 @@ def comparables(case: dict[str, Any]) -> list[Comparable]:
     ]
 
 
-async def judge(case: dict[str, Any], price: float | None, reasoning: str) -> Verdict:
-    facts = {
-        "today": date.today().isoformat(),
-        "product": case["product"],
-        "condition": case["condition"],
-        "evidence": [
-            c.model_dump(mode="json", include={"title", "total_price", "sold_on"})
-            for c in comparables(case)
-        ],
-        "for_sale_now": case.get("live_total"),
-        "price": price,
-        "reasoning": reasoning,
-    }
-    return await ask(SONNET, Verdict, JUDGE_PROMPT, facts)
-
-
-async def price_once(case: dict[str, Any]) -> tuple[list[int], PriceDecision]:
-    item = {"product": case["product"], "condition": case["condition"], "owner_hint": None}
+async def price_once(case: dict[str, Any], product: str) -> tuple[list[Comparable], PriceDecision]:
+    item = {"product": product, "condition": case["condition"], "owner_hint": None}
     evidence = comparables(case)
     await mark_bad_matches(item, evidence)
-    skipped = [row for row, c in enumerate(evidence) if not c.used]
-    return skipped, await decide_price(item, evidence, case.get("live_total"))
+    return evidence, await decide_price(item, evidence, case.get("live_total"), search_web=False)
 
 
-async def judge_catches_bad_prices() -> bool:
-    case = CASES[0]
-    fair = median(price for _, price, _ in case["sales"])
-    verdicts = await asyncio.gather(
-        *(judge(case, fair * factor, "Based on recent sales.") for factor in (0.3, 1, 3))
+def is_fair(case: dict[str, Any], price: float | None) -> bool:
+    low, high = case["fair_price"]
+    return price is not None and low <= price <= high
+
+
+def is_consistent(prices: Sequence[float | None]) -> bool:
+    found = [price for price in prices if price]
+    return len(found) == len(prices) and max(found) - min(found) <= MAX_SPREAD * median(found)
+
+
+async def judge(
+    case: dict[str, Any], evidence: list[Comparable], price: float | None, reasoning: str
+) -> ReasoningVerdict:
+    return await judge_reasoning(
+        {
+            "today": date.today().isoformat(),
+            "product": case["product"],
+            "condition": case["condition"],
+            "evidence": [
+                c.model_dump(mode="json", include={"title", "total_price", "sold_on"})
+                for c in evidence
+                if c.used
+            ],
+            "for_sale_now": case.get("live_total"),
+            "price": price,
+            "reasoning": reasoning,
+        }
     )
-    return [verdict.reasonable for verdict in verdicts] == [False, True, False]
 
 
-async def check(case: dict[str, Any]) -> bool:
-    runs = await asyncio.gather(*(price_once(case) for _ in range(RUNS)))
-    prices = [decision.price for _, decision in runs if decision.price]
-    middle = median(prices) if prices else 0
-    spread = (max(prices) - min(prices)) / middle if prices else 0
-    consistent = len(prices) in (0, RUNS) and spread <= MAX_SPREAD
-    matched = all(skipped == case.get("bad_rows", []) for skipped, _ in runs)
-    first = runs[0][1]
-    verdict = await judge(case, first.price, first.reasoning)
-    passed = consistent and matched and verdict.reasonable
-    print(f"\n{'PASS' if passed else 'FAIL'}  {case['name']}")
-    print(f"  Prices: {prices}, spread {spread:.0%}, bad matches found: {matched}")
-    print(f"  Judge: {verdict.explanation}")
+async def judge_works(case: dict[str, Any]) -> bool:
+    evidence = comparables(case)
+    verdicts = await asyncio.gather(
+        *(judge(case, evidence, 189, reasoning) for reasoning in (SOUND, UNSOUND))
+    )
+    return [verdict.sound for verdict in verdicts] == [True, False]
+
+
+async def check_price(case: dict[str, Any]) -> bool:
+    runs = await asyncio.gather(*(price_once(case, case["product"]) for _ in range(RUNS)))
+    prices = [decision.price for _, decision in runs]
+    evidence, first = runs[0]
+    verdict = await judge(case, evidence, first.price, first.reasoning)
+    results = {
+        "matches": all(
+            [row for row, c in enumerate(found) if not c.used] == case.get("bad_rows", [])
+            for found, _ in runs
+        ),
+        "consistent": is_consistent(prices),
+        "fair": all(is_fair(case, price) for price in prices),
+        "reasoning": verdict.sound,
+    }
+    return report(case["name"], results, f"Prices: {prices}", f"Judge: {verdict.explanation}")
+
+
+def report(name: str, results: dict[str, bool], *notes: str) -> bool:
+    passed = all(results.values())
+    print(f"\n{'PASS' if passed else 'FAIL'}  {name}")
+    print("  " + ", ".join(f"{part}: {'ok' if ok else 'WRONG'}" for part, ok in results.items()))
+    for note in notes:
+        print(f"  {note}")
     return passed
-
-
-async def main() -> None:
-    if not await judge_catches_bad_prices():
-        sys.exit("FAIL  The judge accepted a bad price or rejected a fair one. Fix it first.")
-    print("PASS  The judge rejects bad prices")
-    results = [await check(case) for case in CASES]
-    print(f"\n{sum(results)} of {len(results)} cases passed.")
-    sys.exit(not all(results))
-
-
-if __name__ == "__main__":
-    asyncio.run(main())

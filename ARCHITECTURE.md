@@ -41,7 +41,7 @@ Editing an approved item sends it back for approval.
 | The queue and its retries | `services/queue.py` |
 | Barcode and sold-price lookups | `services/market.py` |
 | Request limits for each site | `services/sites.py` |
-| The price test and its cases | `evals/` |
+| The price and listing tests, and their cases | `evals/` |
 | The eBay file | `services/exports.py` |
 | Category search | `services/categories.py` |
 | Photo cleaning and storage | `services/photos.py` |

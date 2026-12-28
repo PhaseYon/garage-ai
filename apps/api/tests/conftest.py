@@ -1,6 +1,8 @@
 import os
+import socket
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -100,6 +102,18 @@ def sites(monkeypatch: pytest.MonkeyPatch) -> FakeSites:
         )
         monkeypatch.setattr(market, name, site)
     return fake
+
+
+@pytest.fixture(autouse=True)
+def no_internet(monkeypatch: pytest.MonkeyPatch) -> None:
+    find_address = socket.getaddrinfo
+
+    def only_the_database(host: Any, *args: Any, **kwargs: Any) -> Any:
+        if host != make_url(TEST_DATABASE_URL).host:
+            raise AssertionError(f"Tests must never contact {host}")
+        return find_address(host, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", only_the_database)
 
 
 @pytest.fixture(autouse=True)

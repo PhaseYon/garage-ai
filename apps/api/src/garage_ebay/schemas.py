@@ -68,6 +68,17 @@ class Comparable(BaseModel):
     reason: str = ""
 
 
+class Findings(BaseModel):
+    product: str
+    search: str
+    condition: Condition
+    comparables: list[Comparable] = []
+    checked: int = 0
+    has_recent: bool = False
+    has_older: bool = False
+    live_total: int | None = None
+
+
 class PriceRunRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

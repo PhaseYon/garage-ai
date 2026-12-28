@@ -2,7 +2,7 @@ import asyncio
 import logging
 import textwrap
 import uuid
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Iterable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from garage_ebay.db import in_session
 from garage_ebay.models import Condition, Item, PriceRun, ResearchState
-from garage_ebay.schemas import Category, Comparable
+from garage_ebay.schemas import Category, Comparable, Findings
 from garage_ebay.services.categories import match_category
 from garage_ebay.services.claude import (
     Listing,
@@ -52,6 +52,7 @@ class Box:
     photo_ids: list[uuid.UUID]
     condition: Condition
     facts: dict[str, str | None]
+    findings: Findings | None
 
 
 @dataclass(frozen=True)
@@ -71,6 +72,8 @@ def begin_research(
         raise ItemRuleError("Add a photo before starting the research.")
     if len(item.price_runs) >= MAX_RUNS:
         raise ItemRuleError("This item has used all its research retries.")
+    if product_name or hint != item.research_hint:
+        item.research_findings = None
     if product_name:
         item.product_name = product_name
         item.barcode_checked = True
@@ -100,45 +103,67 @@ async def _identify_and_price(item_id: uuid.UUID) -> None:
     box = await in_session(load_box, item_id)
     if box is None:
         return
+    findings = box.findings or await identify(item_id, box)
+    if findings:
+        await in_session(save_price, item_id, await find_price(item_id, findings, box))
+
+
+async def identify(item_id: uuid.UUID, box: Box) -> Findings | None:
     photos = [await run_in_threadpool(photo_path(id).read_bytes) for id in box.photo_ids]
     listing = await write_listing(photos, box.facts)
     if not listing.product or not listing.search:
         await in_session(ask_for_name, item_id)
-        return
+        return None
     category = await run_in_threadpool(match_category, listing.category_path or "")
-    await in_session(save_listing, item_id, listing, category)
-    price = await find_price(listing.product, listing.search, box)
-    await in_session(save_price, item_id, price)
+    findings = Findings(product=listing.product, search=listing.search, condition=box.condition)
+    await in_session(save_listing, item_id, listing, category, findings)
+    return findings
 
 
-async def find_price(product: str, search: str, box: Box) -> Price:
-    item = {**box.facts, "product": product}
-    comparables = await _or_nothing(recent_sales(search, box.condition)) or []
-    await mark_bad_matches(item, comparables)
-    live_total = None
-    if not enough_sales(_good_sales(comparables), since=date.today() - RECENT):
-        older, live = await asyncio.gather(
-            _or_nothing(older_sales(search, box.condition)),
-            _or_nothing(live_listings(search, box.condition)),
-        )
-        listings, live_total = live or ([], None)
-        seen = {c.url for c in comparables}
-        more = [c for c in [*(older or []), *listings] if c.url not in seen]
-        await mark_bad_matches(item, more)
-        comparables += more
-    decision = await decide_price(item, comparables, live_total)
+async def find_price(item_id: uuid.UUID, findings: Findings, box: Box) -> Price:
+    item = {**box.facts, "product": findings.product}
+    query = findings.search, findings.condition
+
+    async def add_recent() -> None:
+        if not findings.has_recent:
+            add_new(findings, await recent_sales(*query))
+            findings.has_recent = True
+
+    async def add_older() -> None:
+        if not findings.has_older:
+            add_new(findings, await older_sales(*query))
+            findings.has_older = True
+
+    async def add_live() -> None:
+        if findings.live_total is None:
+            listings, findings.live_total = await live_listings(*query)
+            add_new(findings, listings)
+
+    async def gather_evidence(*lookups: Awaitable[None]) -> None:
+        outcomes = await asyncio.gather(*lookups, return_exceptions=True)
+        await in_session(save_findings, item_id, findings)
+        for error in outcomes:
+            if error and not isinstance(error, SiteUnavailableError):
+                raise error
+        await mark_bad_matches(item, findings.comparables[findings.checked :])
+        findings.checked = len(findings.comparables)
+        await in_session(save_findings, item_id, findings)
+
+    await gather_evidence(add_recent())
+    if not enough_sales(_good_sales(findings.comparables), since=date.today() - RECENT):
+        await gather_evidence(add_older(), add_live())
+    decision = await decide_price(item, findings.comparables, findings.live_total)
     return Price(
         amount=to_cents(Decimal(str(decision.price))) if decision.price else None,
         reasoning=decision.reasoning,
-        comparables=comparables + to_comparables(w.model_dump() for w in decision.web_listings),
+        comparables=findings.comparables
+        + to_comparables(w.model_dump() for w in decision.web_listings),
     )
 
 
-async def _or_nothing[Found](lookup: Awaitable[Found]) -> Found | None:
-    try:
-        return await lookup
-    except SiteUnavailableError:
-        return None
+def add_new(findings: Findings, found: Iterable[Comparable]) -> None:
+    seen = {c.url for c in findings.comparables}
+    findings.comparables += [c for c in found if c.url not in seen]
 
 
 def _good_sales(comparables: list[Comparable]) -> list[date]:
@@ -163,6 +188,7 @@ def load_box(session: Session, item_id: uuid.UUID) -> Box | None:
         item.research_state = ResearchState.PENDING
         session.commit()
         return None
+    findings = item.research_findings and Findings.model_validate(item.research_findings)
     return Box(
         photo_ids=[photo.id for photo in item.photos[-MAX_PHOTOS:]],
         condition=item.condition,
@@ -171,6 +197,7 @@ def load_box(session: Session, item_id: uuid.UUID) -> Box | None:
             "condition": item.condition.value,
             "owner_hint": item.research_hint,
         },
+        findings=findings if findings and findings.condition == item.condition else None,
     )
 
 
@@ -180,14 +207,24 @@ def ask_for_name(session: Session, item_id: uuid.UUID) -> None:
 
 
 def save_listing(
-    session: Session, item_id: uuid.UUID, listing: Listing, category: Category | None
+    session: Session,
+    item_id: uuid.UUID,
+    listing: Listing,
+    category: Category | None,
+    findings: Findings,
 ) -> None:
     item = lock_unfinished(session, item_id)
     item.product_name = item.product_name or listing.product
     item.title = item.title or textwrap.shorten(listing.title, 80, placeholder="") or None
     item.description = item.description or "\n\n".join(listing.paragraphs)
     item.category_id = item.category_id or (category.id if category else None)
+    item.research_findings = findings.model_dump(mode="json")
     refresh_draft_status(item, get_preferences(session))
+    session.commit()
+
+
+def save_findings(session: Session, item_id: uuid.UUID, findings: Findings) -> None:
+    lock_unfinished(session, item_id).research_findings = findings.model_dump(mode="json")
     session.commit()
 
 
@@ -201,6 +238,7 @@ def save_price(session: Session, item_id: uuid.UUID, price: Price) -> None:
             market_price=price.amount,
         )
     )
+    item.research_findings = None
     item.market_price = price.amount or item.market_price
     confident = price.amount and enough_sales(_good_sales(price.comparables))
     item.research_state = ResearchState.READY if confident else ResearchState.LOW_CONFIDENCE

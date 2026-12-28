@@ -19,6 +19,13 @@ def recent_sales() -> list[Comparable]:
     return asyncio.run(market.recent_sales("sony xm4", Condition.NEW))
 
 
+def test_tests_cannot_reach_a_real_site() -> None:
+    site = Site("Real", "https://api.sold-comps.com", per_minute=60, at_once=8)
+
+    with pytest.raises(AssertionError, match="Tests must never contact"):
+        asyncio.run(site.get(SOLD))
+
+
 @pytest.mark.parametrize(
     ("response", "expected"),
     [

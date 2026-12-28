@@ -143,7 +143,11 @@ async def mark_bad_matches(item: dict[str, str | None], comparables: list[Compar
 
 
 async def decide_price(
-    item: dict[str, str | None], comparables: Sequence[Comparable], live_total: int | None
+    item: dict[str, str | None],
+    comparables: Sequence[Comparable],
+    live_total: int | None,
+    *,
+    search_web: bool = True,
 ) -> PriceDecision:
     evidence = [
         c.model_dump(mode="json", include={"title", "total_price", "sold_on", "condition"})
@@ -157,7 +161,8 @@ async def decide_price(
         "for_sale_now": [row for row in evidence if not row["sold_on"]],
         "live_total": live_total,
     }
-    return await ask(SONNET, PriceDecision, PRICE_PROMPT, facts, tools=[WEB_SEARCH])
+    options: dict[str, Any] = {"tools": [WEB_SEARCH]} if search_web else {}
+    return await ask(SONNET, PriceDecision, PRICE_PROMPT, facts, **options)
 
 
 async def ask[Answer: BaseModel](

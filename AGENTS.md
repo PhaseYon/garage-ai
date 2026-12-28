@@ -26,6 +26,6 @@ From `apps/web`: `pnpm lint && pnpm typecheck && pnpm build`
 
 After changing a screen, restart the test app, then from `apps/api`: `uv run --with playwright python ../demo/click_through.py`. It clicks through the whole app in about a minute and **deletes the test app's boxes**. The first time, run `uv run --with playwright playwright install firefox`.
 
-`uv run python -m evals.prices` tests the prices with real Claude calls. **It costs money, so only the owner runs it.**
+`uv run python -m evals` tests the prices and listings with real Claude calls. **It costs money, so only the owner runs it.**
 
 Test behavior that could really break, not every line.

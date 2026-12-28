@@ -299,6 +299,43 @@ def test_a_site_that_stays_busy_fails_after_three_tries(
     assert len(sites.requests) == queue.MAX_TRIES
 
 
+@pytest.mark.parametrize("busy", [OLDER, LIVE])
+def test_a_busy_second_site_keeps_the_finished_work(
+    client: TestClient,
+    session: Session,
+    item: Item,
+    sites: FakeSites,
+    fake: FakeClaude,
+    busy: str,
+) -> None:
+    sites.replies = {RECENT: [recent(180, 190)], OLDER: [older(150)], LIVE: [live(250)]}
+    sites.replies[busy].insert(0, httpx.Response(429, headers={"Retry-After": "0"}))
+
+    body = upload(client, session, item)
+
+    assert body["research_state"] == "ready"
+    assert sorted(sites.paths) == sorted([LOOKUP, RECENT, OLDER, LIVE, busy])
+    assert len([facts for facts in fake.facts if "product_name" in facts]) == 1
+    assert sum(len(facts.get("listings", [])) for facts in fake.facts) == 4
+
+
+def test_a_failed_price_is_retried_without_new_lookups_unless_the_hint_changes(
+    client: TestClient, session: Session, item: Item, sites: FakeSites, fake: FakeClaude
+) -> None:
+    sites.replies[RECENT] = [recent(180, 190, 200), recent(180, 190, 200)]
+    price, fake.price = fake.price, ResearchError("Claude is down.")
+    assert upload(client, session, item)["research_state"] == "failed"
+
+    fake.price = price
+    client.post(f"/items/{item.id}/research", json={})
+    assert finished(client, session, item)["research_state"] == "ready"
+    assert sites.paths == [LOOKUP, RECENT]
+
+    client.post(f"/items/{item.id}/research", json={"hint": "Black"})
+    assert finished(client, session, item)["research_state"] == "ready"
+    assert sites.paths == [LOOKUP, RECENT, RECENT]
+
+
 def test_the_oldest_waiting_box_goes_first(session: Session) -> None:
     now = datetime.now(UTC)
     times = {"new": now - timedelta(1), "old": now - timedelta(2), "later": now + timedelta(1)}

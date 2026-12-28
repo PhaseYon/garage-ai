@@ -91,6 +91,7 @@ class Item(Base):
     research_hint: Mapped[str | None] = mapped_column(Text)
     research_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     research_tries: Mapped[int] = mapped_column(default=0, server_default="0")
+    research_findings: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     barcode_checked: Mapped[bool] = mapped_column(default=False, server_default="false")
     product_name: Mapped[str | None] = mapped_column(Text)
     title: Mapped[str | None] = mapped_column(String(80))
