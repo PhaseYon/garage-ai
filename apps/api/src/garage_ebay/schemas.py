@@ -5,11 +5,12 @@ from typing import Annotated, Literal, Self
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
-from garage_ebay.models import Condition, Item, ItemStatus, Preferences, ResearchState
+from garage_ebay.models import Condition, Item, ItemStatus, Preferences, ResearchState, Role
 from garage_ebay.services.items import is_valid_barcode
 from garage_ebay.services.pricing import asking_price, payout_before_shipping, to_cents
 
 Money = Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=2)]
+Email = Annotated[str, Field(pattern=r"^\S+@\S+\.\S+$", max_length=320), AfterValidator(str.lower)]
 Percent = Annotated[int, Field(ge=0, le=90)]
 ManualStatus = Literal[
     ItemStatus.LISTED,
@@ -25,8 +26,18 @@ class FromRow(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class MemberModel(FromRow):
+    email: str
+    role: Role
+
+
+class MemberUpdate(MemberModel):
+    email: Email
+
+
 class ScanRequest(BaseModel):
     upc: str
+    condition: Condition = Condition.NEW
     confirm_duplicate: bool = False
 
     @field_validator("upc")

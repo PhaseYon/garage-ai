@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { BarcodeInput, type ScanMode } from "@/components/barcode-input";
-import { BoxDetails } from "@/components/box-details";
+import { BoxPhoto } from "@/components/box-photo";
 import { ItemRow } from "@/components/item-row";
 import { Step } from "@/components/step";
 import { Button } from "@/components/ui";
@@ -10,9 +10,9 @@ import { UnnamedBox } from "@/components/unnamed-box";
 import { api, ApiError } from "@/lib/api";
 import { type Box, saveBox, useBoxes } from "@/lib/boxes";
 import { useAction } from "@/lib/hooks";
-import type { Item } from "@/lib/types";
+import type { Condition, Item } from "@/lib/types";
 
-const SAVED_TITLES = { saving: "Saving box…", saved: "Box saved", failed: "Box not saved" };
+const SAVED_TITLES = { saving: "Saving box…", saved: "Box saved", failed: "Photo not saved" };
 
 function existingItems(error: unknown): Item[] | undefined {
   if (!(error instanceof ApiError)) return undefined;
@@ -24,6 +24,7 @@ export default function ScanPage() {
   const boxes = useBoxes();
   const [item, setItem] = useState<Item>();
   const [duplicate, setDuplicate] = useState<{ code: string; items: Item[] }>();
+  const [condition, setCondition] = useState<Condition>("new");
   const [mode, setMode] = useState<ScanMode>("camera");
   const [lastCode, setLastCode] = useState<string>();
   const [lastId, setLastId] = useState<string>();
@@ -34,7 +35,7 @@ export default function ScanPage() {
     scanning.run(async () => {
       setLastCode(code);
       try {
-        const body = { upc: code, confirm_duplicate: confirmDuplicate };
+        const body = { upc: code, condition, confirm_duplicate: confirmDuplicate };
         setItem(await api<Item>("/items/scan", "POST", body));
         setDuplicate(undefined);
       } catch (error) {
@@ -55,7 +56,7 @@ export default function ScanPage() {
     void saveBox(box);
   };
 
-  if (item) return <BoxDetails item={item} onDone={finish} />;
+  if (item) return <BoxPhoto item={item} onDone={finish} />;
 
   if (duplicate) {
     return (
@@ -87,11 +88,13 @@ export default function ScanPage() {
       <UnnamedBox />
       <BarcodeInput
         mode={mode}
+        condition={condition}
         busy={scanning.busy}
         problem={problem}
         savedTitle={lastBox && SAVED_TITLES[lastBox.state]}
         lastCode={lastCode}
         onModeChange={changeMode}
+        onConditionChange={setCondition}
         onCode={scan}
       />
     </>

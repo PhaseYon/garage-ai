@@ -50,6 +50,8 @@ settings.database_url = (
 )
 settings.photo_dir = Path(__file__).parent / "data/photos"
 settings.anthropic_api_key = settings.soldcomps_api_key = settings.compsapi_api_key = None
+settings.sentry_dsn = settings.otel_exporter_otlp_endpoint = None
+settings.auth = "local"
 
 
 def sample_box(title: str) -> dict[str, Any]:
@@ -88,22 +90,21 @@ async def pretend_lookup(upc: str) -> str | None:
     name = None if box.get("unknown") else box["title"]
     start_log(name)
     async with step(name, "UPCitemdb", f"Looking up barcode {upc}") as entry:
-        entry["result"] = f"Found {name}" if name else "Not found"
+        entry["result"] = f"Found {name}" if name else "Not found. You type the name"
     return name
 
 
-async def pretend_listing(_: Sequence[bytes], facts: dict[str, str | None]) -> Listing:
-    name = facts["product_name"]
-    start_log(name, [e for e in logs.get(name or UNKNOWN, []) if e["who"] == "UPCitemdb"])
-    async with step(name, "Haiku", "Reading the photo and writing the listing") as entry:
-        entry["result"] = f"Search eBay sales for “{name}”" if name else "No idea what this is"
+async def pretend_listing(facts: dict[str, str | None]) -> Listing:
+    name = facts["product_name"] or ""
+    start_log(name, [e for e in logs.get(name, []) if e["who"] == "UPCitemdb"])
+    async with step(name, "Haiku", "Writing the listing") as entry:
+        entry["result"] = f"Search eBay sales for “{name}”"
     return Listing(
-        box_text="",
         product=name,
         search=name,
-        title=name or "",
+        title=name,
         paragraphs=["Sample description.", "This text is made up. Claude didn't write it."],
-        category_path=sample_box(name or "").get("category"),
+        category_path=sample_box(name).get("category"),
     )
 
 
@@ -187,7 +188,7 @@ def activity() -> dict[str, Any]:
 def reset() -> None:
     logs.clear()
     with get_engine().begin() as connection:
-        connection.execute(text("TRUNCATE items, exports, preferences CASCADE"))
+        connection.execute(text("TRUNCATE items, exports, preferences, spans CASCADE"))
     shutil.rmtree(settings.photo_dir, ignore_errors=True)
 
 
@@ -200,7 +201,8 @@ async def web_page(request: Request) -> Response:
     except httpx.ConnectError:
         return Response("Still starting. Refresh in a few seconds.", 503)
     content = page.content
-    if page.headers.get("content-type", "").startswith("text/html"):
+    is_page = page.headers.get("content-type", "").startswith("text/html")
+    if is_page and request.url.path != "/":
         content = content.replace(b"<head>", SCRIPTS, 1)
     kept = {name: page.headers[name] for name in PAGE_HEADERS if name in page.headers}
     return Response(content, page.status_code, kept)

@@ -31,7 +31,6 @@ def test_photo_is_turned_shrunk_and_stripped(client: TestClient, item: Item) -> 
 
     response = client.post(f"/items/{item.id}/photos", files={"file": source})
     assert response.status_code == 201
-    assert response.json()["status"] == "photographed"
     url = f"/photos/{response.json()['photos'][0]['id']}"
     saved = client.get(url)
 
@@ -42,7 +41,7 @@ def test_photo_is_turned_shrunk_and_stripped(client: TestClient, item: Item) -> 
         assert not image.getexif()
 
     deleted = client.delete(url).json()
-    assert (deleted["photos"], deleted["status"]) == ([], "scanned")
+    assert deleted["photos"] == []
     assert client.get(url).status_code == 404
     assert not list(get_settings().photo_dir.iterdir())
 

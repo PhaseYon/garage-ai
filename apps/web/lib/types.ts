@@ -74,3 +74,7 @@ export interface Export {
 export interface Preferences {
   discount_percent: number;
 }
+
+export type Role = "admin" | "editor" | "viewer";
+
+export type Member = { email: string; role: Role };

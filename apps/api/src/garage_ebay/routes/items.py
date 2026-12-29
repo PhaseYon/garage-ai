@@ -26,7 +26,7 @@ def scan(body: ScanRequest, session: SessionDep) -> ItemRead | JSONResponse:
     if not body.confirm_duplicate and (found := item_service.find_active(session, body.upc)):
         warning = DuplicateWarning(existing_items=[read_item(session, item) for item in found])
         return JSONResponse(warning.model_dump(mode="json"), 409)
-    return read_item(session, item_service.add_item(session, body.upc))
+    return read_item(session, item_service.add_item(session, body.upc, body.condition))
 
 
 @router.get("")

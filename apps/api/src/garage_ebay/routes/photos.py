@@ -1,15 +1,12 @@
 import uuid
-from contextlib import suppress
 
 from fastapi import APIRouter, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
-from garage_ebay.models import Photo, ResearchState
+from garage_ebay.models import Photo
 from garage_ebay.routes.deps import ItemDep, SessionDep, find, read_item
 from garage_ebay.schemas import ItemRead
 from garage_ebay.services import photos as photo_service
-from garage_ebay.services.items import ItemRuleError
-from garage_ebay.services.research import begin_research
 
 router = APIRouter(tags=["photos"])
 
@@ -24,9 +21,6 @@ def upload(item: ItemDep, file: UploadFile, session: SessionDep) -> ItemRead:
     except photo_service.InvalidImageError as error:
         message = "This file isn't a photo we can read. Use a JPEG, PNG or WebP."
         raise HTTPException(422, message) from error
-    if item.research_state in (ResearchState.PENDING, ResearchState.NEEDS_NAME):
-        with suppress(ItemRuleError):
-            begin_research(session, item)
     return read_item(session, item)
 
 

@@ -66,7 +66,7 @@ export function ItemResearch({ item, onChange }: ItemProps) {
   const [hint, setHint] = useState("");
   const [clearDetails, setClearDetails] = useState(false);
   const runs = item.price_runs ?? [];
-  const canRun = item.photos.length > 0 && runs.length < MAX_RUNS;
+  const canRun = runs.length < MAX_RUNS;
   const [latest, ...earlier] = runs.toReversed();
 
   const retry = () =>
@@ -110,7 +110,7 @@ export function ItemResearch({ item, onChange }: ItemProps) {
       )}
       {isEditable(item) && !canRun && (
         <p className="text-soft">
-          {item.photos.length ? `All ${MAX_RUNS} runs are used.` : "Add a photo to start."}
+          All {MAX_RUNS} runs are used.
         </p>
       )}
       {isEditable(item) && canRun && !canNameProduct(item) && (

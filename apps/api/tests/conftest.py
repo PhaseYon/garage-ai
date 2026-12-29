@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Connection, Engine, create_engine, make_url, text
 from sqlalchemy.orm import Session
 
+from garage_ebay import main
 from garage_ebay.config import get_settings
 from garage_ebay.db import get_session
 from garage_ebay.main import app
@@ -119,6 +120,9 @@ def no_internet(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(queue, "IDLE_SECONDS", 0.01)
+    queue.failures_in_a_row.clear()
+    monkeypatch.setattr(main, "start_monitoring", lambda: None)
+    monkeypatch.setattr(get_settings(), "auth", "local")
     monkeypatch.setattr(get_settings(), "photo_dir", tmp_path / "photos")
     monkeypatch.setattr(get_settings(), "anthropic_api_key", None)
     monkeypatch.setattr(get_settings(), "soldcomps_api_key", "sold-key")

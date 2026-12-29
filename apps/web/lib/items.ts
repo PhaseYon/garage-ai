@@ -1,8 +1,7 @@
 import type { Item, ResearchState, Status } from "./types";
 
 export const STATUS_LABELS = {
-  scanned: "Needs photo",
-  photographed: "Needs details",
+  scanned: "Needs details",
   awaiting_approval: "To approve",
   approved: "Approved",
   exported: "Exported",
@@ -21,7 +20,7 @@ export const CONDITION_LABELS = {
   for_parts: "For parts",
 };
 
-const DRAFTS: Status[] = ["scanned", "photographed", "awaiting_approval"];
+const DRAFTS: Status[] = ["scanned", "awaiting_approval"];
 const APPROVABLE: Status[] = ["awaiting_approval", "failed", "ended"];
 
 export const NEXT_STATUSES: Partial<Record<Status, [Status, string][]>> = {
@@ -77,11 +76,10 @@ const isPaused = (item: Item) =>
 
 export const canNameProduct = (item: Item) =>
   isDraft(item) &&
-  item.photos.length > 0 &&
   (needsName(item) || (isPaused(item) && !item.product_name));
 
 export function researchNote(item: Item): string | undefined {
-  if (!isDraft(item) || !item.photos.length) return undefined;
+  if (!isDraft(item)) return undefined;
   if (isPaused(item)) {
     return `Paused until ${PAUSE_TIME.format(Date.parse(item.research_at ?? ""))}: a site hit its limit`;
   }
@@ -91,14 +89,13 @@ export function researchNote(item: Item): string | undefined {
 
 export const isResearching = (item: Item) =>
   isDraft(item) &&
-  item.photos.length > 0 &&
   (item.research_state === "running" || item.research_state === "waiting");
 
 export function statusText(item: Item): string {
   const missing = item.status === "awaiting_approval" && missingForApproval(item);
   const note = researchNote(item)?.split(": ")[0];
   return [
-    !(note && item.status === "photographed") && STATUS_LABELS[item.status],
+    !(note && item.status === "scanned") && STATUS_LABELS[item.status],
     missing && `Needs ${missing}`,
     note,
   ]
@@ -132,11 +129,10 @@ export const FILTERS = [
   byStatus("approved", "Ready to export"),
   byStatus("sold", "To ship"),
   { key: "researching", label: "Researching", matches: isResearching },
-  byStatus("scanned"),
   {
-    ...byStatus("photographed"),
+    ...byStatus("scanned"),
     matches: (item: Item) =>
-      item.status === "photographed" && !isResearching(item) && !researchFailed(item) && !needsName(item),
+      item.status === "scanned" && !isResearching(item) && !researchFailed(item) && !needsName(item),
   },
   byStatus("exported"),
   byStatus("listed"),

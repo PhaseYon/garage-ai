@@ -6,6 +6,8 @@ import { canUseLiveCamera } from "@/lib/camera";
 import { useAction, useBrowserCheck, useIsPhone } from "@/lib/hooks";
 import { Aim, Camera, type Say } from "./camera";
 import { Icon } from "./icon";
+import type { Condition } from "@/lib/types";
+import { ConditionOptions } from "./condition-options";
 import { Step } from "./step";
 import { Button, Form, inputClass, PhotoButton } from "./ui";
 
@@ -18,11 +20,13 @@ export type ScanMode = "camera" | "typing";
 
 interface BarcodeInputProps {
   mode: ScanMode;
+  condition: Condition;
   busy: boolean;
   problem?: Say;
   savedTitle?: string;
   lastCode?: string;
   onModeChange: (mode: ScanMode) => void;
+  onConditionChange: (condition: Condition) => void;
   onCode: (code: string) => void;
 }
 
@@ -66,11 +70,13 @@ function BarcodeField({ onCode }: { onCode: (code: string) => void }) {
 
 export function BarcodeInput({
   mode,
+  condition,
   busy,
   problem,
   savedTitle,
   lastCode,
   onModeChange,
+  onConditionChange,
   onCode,
 }: BarcodeInputProps) {
   const decoding = useAction();
@@ -102,6 +108,18 @@ export function BarcodeInput({
     return { title: savedTitle ?? title, hint };
   };
 
+  const typePicker = (
+    <label className="flex items-center justify-center gap-3 pb-4 text-soft md:justify-start">
+      Type
+      <select
+        className="min-h-12 cursor-pointer rounded-full bg-fill px-5 text-ink"
+        value={condition}
+        onChange={(event) => onConditionChange(event.target.value as Condition)}
+      >
+        <ConditionOptions />
+      </select>
+    </label>
+  );
   const photoButton = (variant: "dot" | "plain") => (
     <PhotoButton
       label={variant === "dot" ? "Photo of\nbarcode" : "Photo of barcode"}
@@ -126,6 +144,7 @@ export function BarcodeInput({
             : "Type its barcode or use a USB scanner. To scan with a camera, open this page on your phone.",
           isPhone ? "Type the barcode" : undefined,
         )}
+        above={typePicker}
         action={
           <Button variant="dot" type="submit" form="barcode" disabled={busy}>
             {busy ? "Adding…" : "Add box"}
@@ -149,6 +168,7 @@ export function BarcodeInput({
       <Camera
         say={say(savedTitle ? "Now find the next barcode" : "Point the camera at its barcode")}
         ignore={lastCode}
+        above={typePicker}
         under={
           <>
             {photoButton("plain")}
@@ -167,6 +187,7 @@ export function BarcodeInput({
         cameraProblem?.hint ?? `Take a photo of ${savedTitle ? "the next" : "its"} barcode`,
         cameraProblem?.title,
       )}
+      above={typePicker}
       view={cameraProblem ? <Icon name="noCamera" large /> : <Aim />}
       action={photoButton("dot")}
       under={

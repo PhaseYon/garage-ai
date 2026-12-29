@@ -15,7 +15,7 @@ export function FailedBoxes() {
             <Link href={`/items/${box.item.id}`} className={linkClass}>
               {box.item.upc}
             </Link>{" "}
-            not saved. {box.error}
+            photo not saved. {box.error}
           </ErrorText>
           <Button
             className="shrink-0"

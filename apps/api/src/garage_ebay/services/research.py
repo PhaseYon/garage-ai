@@ -37,13 +37,12 @@ from garage_ebay.services.market import (
     recent_sales,
     to_comparables,
 )
-from garage_ebay.services.photos import photo_path
 from garage_ebay.services.pricing import RECENT, enough_sales, to_cents
-from garage_ebay.services.queue import mark_failed, put_back
+from garage_ebay.services.queue import failures_in_a_row, mark_failed, put_back
 from garage_ebay.services.sites import SiteBusyError, SiteUnavailableError
+from garage_ebay.tracing import tracer
 
 MAX_RUNS = 4
-MAX_PHOTOS = 3
 NO_PRICE = "No price found for this product or a similar one."
 
 logger = logging.getLogger(__name__)
@@ -51,7 +50,6 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class Box:
-    photo_ids: list[uuid.UUID]
     condition: Condition
     facts: dict[str, str | None]
     findings: Findings | None
@@ -63,8 +61,6 @@ def begin_research(
     lock_editable(session, item)
     if item.research_state is ResearchState.RUNNING:
         raise ItemRuleError("This item is already being researched.")
-    if not item.photos:
-        raise ItemRuleError("Add a photo before starting the research.")
     if len(item.price_runs) >= MAX_RUNS:
         raise ItemRuleError("This item has used all its research retries.")
     if product_name or hint != item.research_hint:
@@ -82,7 +78,8 @@ def begin_research(
 
 async def run_research(item_id: uuid.UUID) -> None:
     try:
-        await identify_and_price(item_id)
+        with tracer.start_as_current_span("research", attributes={"item_id": str(item_id)}):
+            await research_box(item_id)
     except SiteBusyError as busy:
         await in_session(put_back, item_id, busy.until)
     except ResearchError as error:
@@ -93,24 +90,19 @@ async def run_research(item_id: uuid.UUID) -> None:
         await in_session(mark_failed, item_id, message)
 
 
-async def identify_and_price(item_id: uuid.UUID) -> None:
+async def research_box(item_id: uuid.UUID) -> None:
     if upc := await in_session(unchecked_barcode, item_id):
         await in_session(save_product_name, item_id, await lookup_product(upc))
     box = await in_session(load_box, item_id)
     if box is None:
         return
-    findings = box.findings or await identify(item_id, box)
-    if findings:
-        decision = await find_price(item_id, findings, box)
-        await in_session(save_price, item_id, findings, decision)
+    findings = box.findings or await describe(item_id, box)
+    decision = await find_price(item_id, findings, box)
+    await in_session(save_price, item_id, findings, decision)
 
 
-async def identify(item_id: uuid.UUID, box: Box) -> Findings | None:
-    photos = [await run_in_threadpool(photo_path(id).read_bytes) for id in box.photo_ids]
-    listing = await write_listing(photos, box.facts)
-    if not listing.product or not listing.search:
-        await in_session(ask_for_name, item_id)
-        return None
+async def describe(item_id: uuid.UUID, box: Box) -> Findings:
+    listing = await write_listing(box.facts)
     category = await run_in_threadpool(match_category, listing.category_path or "")
     findings = Findings(product=listing.product, search=listing.search, condition=box.condition)
     await in_session(save_listing, item_id, listing, category, findings)
@@ -177,26 +169,21 @@ def save_product_name(session: Session, item_id: uuid.UUID, name: str | None) ->
 
 def load_box(session: Session, item_id: uuid.UUID) -> Box | None:
     item = session.get_one(Item, item_id, with_for_update=True)
-    if not item.photos:
-        item.research_state = ResearchState.PENDING
+    product_name = item.product_name or item.title
+    if not product_name:
+        item.research_state = ResearchState.NEEDS_NAME
         session.commit()
         return None
     findings = item.research_findings and Findings.model_validate(item.research_findings)
     return Box(
-        photo_ids=[photo.id for photo in item.photos[-MAX_PHOTOS:]],
         condition=item.condition,
         facts={
-            "product_name": item.product_name or item.title,
+            "product_name": product_name,
             "condition": item.condition.value,
             "owner_hint": item.research_hint,
         },
         findings=findings if findings and findings.condition == item.condition else None,
     )
-
-
-def ask_for_name(session: Session, item_id: uuid.UUID) -> None:
-    lock_unfinished(session, item_id).research_state = ResearchState.NEEDS_NAME
-    session.commit()
 
 
 def save_listing(
@@ -241,6 +228,7 @@ def save_price(
     if not price:
         item.research_state = ResearchState.FAILED
         item.research_error = NO_PRICE
+    failures_in_a_row.clear()
     refresh_draft_status(item, get_preferences(session))
     session.commit()
 

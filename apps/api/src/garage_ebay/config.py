@@ -1,5 +1,6 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -12,6 +13,13 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = None
     soldcomps_api_key: str | None = None
     compsapi_api_key: str | None = None
+    auth: Literal["clerk", "local"] = "clerk"
+    clerk_issuer: str | None = None
+    owner_email: str | None = None
+    web_url: str = "http://localhost:3000"
+    sentry_dsn: str | None = None
+    otel_exporter_otlp_endpoint: str | None = None
+    otel_exporter_otlp_headers: str = ""
 
 
 @lru_cache

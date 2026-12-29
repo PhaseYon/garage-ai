@@ -5,12 +5,13 @@ import { usePathname, useRouter } from "next/navigation";
 import { Icon } from "./icon";
 
 const LINKS = [
-  { href: "/", title: "Home", icon: "home" },
+  { href: "/boxes", title: "Home", icon: "home" },
   { href: "/scan", title: "Scan", icon: "scan" },
   { href: "/exports", title: "Exports", icon: "exports" },
 ] as const;
 
 const TITLES: Record<string, string> = {
+  "/boxes": "Home",
   "/exports": "Exports",
   "/settings": "Settings",
 };
@@ -20,7 +21,7 @@ const isStep = (pathname: string) => /^\/(scan|items\/)/.test(pathname);
 export function Nav() {
   const pathname = usePathname();
   const isCurrent = (href: string) =>
-    pathname === href || (href === "/" && pathname.startsWith("/items/")) ? "page" : undefined;
+    pathname === href || (href === "/boxes" && pathname.startsWith("/items/")) ? "page" : undefined;
 
   return (
     <nav className="md:flex md:h-24 md:items-center">
@@ -59,7 +60,7 @@ export function Heading() {
   if (isStep(pathname)) {
     return (
       <Link
-        href="/"
+        href="/boxes"
         className="mt-2 ml-7 flex h-12 w-fit items-center gap-2 pr-3 md:ml-0"
         onClick={(event) => {
           if (window.history.length < 2) return;
@@ -74,9 +75,7 @@ export function Heading() {
   }
   return (
     <h1 className="flex h-16 items-center px-8 md:sr-only">
-      <span className={pathname === "/" ? "sr-only" : ""}>
-        {pathname === "/" ? "Home" : (TITLES[pathname] ?? "Page not found")}
-      </span>
+      <span className={pathname === "/boxes" ? "sr-only" : ""}>{TITLES[pathname]}</span>
     </h1>
   );
 }

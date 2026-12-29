@@ -7,10 +7,17 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from garage_ebay.models import ACTIVE_STATUSES, Item, ItemStatus, Preferences, ResearchState
+from garage_ebay.models import (
+    ACTIVE_STATUSES,
+    Condition,
+    Item,
+    ItemStatus,
+    Preferences,
+    ResearchState,
+)
 from garage_ebay.services.pricing import asking_price
 
-DRAFT_STATUSES = {ItemStatus.SCANNED, ItemStatus.PHOTOGRAPHED, ItemStatus.AWAITING_APPROVAL}
+DRAFT_STATUSES = {ItemStatus.SCANNED, ItemStatus.AWAITING_APPROVAL}
 APPROVABLE_STATUSES = {ItemStatus.AWAITING_APPROVAL, ItemStatus.FAILED, ItemStatus.ENDED}
 EDITABLE_STATUSES = DRAFT_STATUSES | APPROVABLE_STATUSES | {ItemStatus.APPROVED}
 NEXT_STATUSES = {
@@ -45,8 +52,13 @@ def find_active(session: Session, upc: str) -> Sequence[Item]:
     ).all()
 
 
-def add_item(session: Session, upc: str) -> Item:
-    item = Item(upc=upc, research_state=ResearchState.WAITING, research_at=func.now())
+def add_item(session: Session, upc: str, condition: Condition) -> Item:
+    item = Item(
+        upc=upc,
+        condition=condition,
+        research_state=ResearchState.WAITING,
+        research_at=func.now(),
+    )
     session.add(item)
     session.commit()
     return item
@@ -67,12 +79,10 @@ def get_preferences(session: Session) -> Preferences:
 def refresh_draft_status(item: Item, preferences: Preferences) -> None:
     if item.status not in DRAFT_STATUSES:
         return
-    if not item.photos:
-        item.status = ItemStatus.SCANNED
-    elif item.title and asking_price(item, preferences) is not None:
+    if item.title and asking_price(item, preferences) is not None:
         item.status = ItemStatus.AWAITING_APPROVAL
     else:
-        item.status = ItemStatus.PHOTOGRAPHED
+        item.status = ItemStatus.SCANNED
 
 
 def lock_editable(session: Session, item: Item) -> None:

@@ -67,5 +67,11 @@ jobs:
         run: pnpm lint
       - name: Type check
         run: pnpm typecheck
-      - name: Build
+      - name: Build with logins
         run: pnpm build
+        env:
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_ZXhhbXBsZS5jbGVyay5hY2NvdW50cy5kZXYk
+      - name: Build without logins
+        run: pnpm build
+        env:
+          NEXT_PUBLIC_AUTH: local

@@ -36,7 +36,6 @@ class FakeClaude:
         if answer is claude.Listing:
             assert facts["product_name"] == END_TO_END["barcode_name"]
             return claude.Listing(
-                box_text="",
                 product=evals.CASES[0]["product"],
                 search=self.search,
                 title=END_TO_END["title"],

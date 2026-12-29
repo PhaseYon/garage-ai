@@ -1,6 +1,6 @@
 # garage-ebay
 
-Scan a box, photograph it, get a suggested price, approve it, export one CSV for eBay Seller Hub. One user, runs locally.
+Scan a box, photograph it, get a suggested price, approve it, export one CSV for eBay Seller Hub. One shared garage: the owner is the admin and invites people. Runs locally.
 
 ## Rules
 
@@ -10,6 +10,7 @@ Scan a box, photograph it, get a suggested price, approve it, export one CSV for
 - **Claude judges, Python calculates.** Haiku writes the listing and marks bad matches by row number. Sonnet decides the market price. Python counts sales and works out discounts and fees in `services/pricing.py`.
 - **Respect every site's limits.** Outside lookups go through `services/sites.py`, and "too many requests" never means "not found".
 - **Nothing is exported without approval.** Show the owner's payout, but never warn about or block a low one.
+- **The API decides who can do what.** Every router goes through `check_access`. Never rely on the web app hiding a button.
 - Secrets live in `apps/api/.env` and are never committed or printed.
 
 ## Layout
@@ -22,7 +23,7 @@ Scan a box, photograph it, get a suggested price, approve it, export one CSV for
 
 From `apps/api`: `uv run ruff check . ../demo && uv run ruff format --check . ../demo && uv run mypy && uv run mypy ../demo/server.py && uv run pytest`
 
-From `apps/web`: `pnpm lint && pnpm typecheck && pnpm build`
+From `apps/web`: `pnpm lint && pnpm typecheck && NEXT_PUBLIC_AUTH=local pnpm build`
 
 GitHub runs these same checks on every push, in `.github/workflows/ci.yml`. If you change a command here, change it there too.
 

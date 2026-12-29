@@ -56,7 +56,7 @@ async def check_end_to_end(case: dict[str, Any]) -> bool:
             "condition": case["condition"],
             "owner_hint": None,
         }
-        listing = await write_listing([], facts)
+        listing = await write_listing(facts)
         evidence = await market.recent_sales(listing.search or "", Condition(case["condition"]))
     comparison = {
         "facts": facts,

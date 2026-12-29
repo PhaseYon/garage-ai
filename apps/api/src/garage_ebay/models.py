@@ -23,7 +23,6 @@ class Base(DeclarativeBase):
 
 class ItemStatus(enum.StrEnum):
     SCANNED = "scanned"
-    PHOTOGRAPHED = "photographed"
     AWAITING_APPROVAL = "awaiting_approval"
     APPROVED = "approved"
     EXPORTED = "exported"
@@ -152,3 +151,29 @@ class Preferences(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, default=1)
     discount_percent: Mapped[int] = mapped_column(default=20)
+
+
+class Role(enum.StrEnum):
+    ADMIN = "admin"
+    EDITOR = "editor"
+    VIEWER = "viewer"
+
+
+class Member(Base):
+    __tablename__ = "members"
+
+    email: Mapped[str] = mapped_column(String(320), primary_key=True)
+    role: Mapped[Role] = mapped_column(_enum_column(Role, "role"))
+
+
+class Span(Base):
+    __tablename__ = "spans"
+
+    id: Mapped[str] = mapped_column(String(16), primary_key=True)
+    trace_id: Mapped[str] = mapped_column(String(32), index=True)
+    parent_id: Mapped[str | None] = mapped_column(String(16))
+    name: Mapped[str] = mapped_column(Text)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    error: Mapped[str | None] = mapped_column(Text)
+    attributes: Mapped[dict[str, Any]] = mapped_column(JSONB)

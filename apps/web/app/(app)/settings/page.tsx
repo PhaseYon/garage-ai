@@ -1,13 +1,17 @@
 "use client";
 
 import { useState } from "react";
+import { AccountButton } from "@/components/account-button";
+import { People } from "@/components/people";
 import { Button, Content, Dock, ErrorText, Field, Form, inputClass, Loading } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
-import type { Preferences } from "@/lib/types";
+import { LOCAL } from "@/lib/auth";
+import type { Member, Preferences } from "@/lib/types";
 
 export default function SettingsPage() {
   const { data, error, update } = useApi<Preferences>("/preferences");
+  const { data: me } = useApi<Member>("/me");
   const saving = useAction();
   const [saved, setSaved] = useState(false);
 
@@ -38,6 +42,8 @@ export default function SettingsPage() {
             </Field>
           </Form>
         )}
+        {!LOCAL && me?.role === "admin" && <People />}
+        {!LOCAL && <AccountButton />}
       </Content>
       {data && (
         <Dock note={<ErrorText>{saving.error}</ErrorText>}>

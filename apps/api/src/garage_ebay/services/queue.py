@@ -13,9 +13,11 @@ from garage_ebay.models import Item, ResearchState
 BOXES_AT_ONCE = 8
 IDLE_SECONDS = 1
 MAX_TRIES = 3
+FAILURES_BEFORE_ALARM = 3
 TOO_BUSY = "Claude or a lookup site stayed too busy. Try again later."
 
 logger = logging.getLogger(__name__)
+failures_in_a_row: list[str] = []
 
 
 async def run_queue(work: Callable[[uuid.UUID], Awaitable[None]]) -> None:
@@ -76,6 +78,9 @@ def mark_failed(session: Session, item_id: uuid.UUID, message: str) -> None:
     item.research_state = ResearchState.FAILED
     item.research_error = message
     session.commit()
+    failures_in_a_row.append(message)
+    if len(failures_in_a_row) % FAILURES_BEFORE_ALARM == 0:
+        logger.error("%s boxes failed in a row. Latest: %s", len(failures_in_a_row), message)
 
 
 def requeue_interrupted(session: Session) -> None:

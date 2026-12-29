@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from garage_ebay.config import get_settings
 from garage_ebay.models import Item, Photo
-from garage_ebay.services.items import lock_editable, save_edit
+from garage_ebay.services.items import lock_editable
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 MAX_SIDE = 1600
@@ -43,7 +43,7 @@ def add_photo(session: Session, item: Item, data: bytes) -> None:
     path = photo_path(photo.id)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(jpeg)
-    save_edit(session, item)
+    session.commit()
 
 
 def delete_photo(session: Session, photo: Photo) -> Item:
@@ -52,6 +52,6 @@ def delete_photo(session: Session, photo: Photo) -> Item:
     lock_editable(session, item)
     item.photos.remove(photo)
     session.delete(photo)
-    save_edit(session, item)
+    session.commit()
     path.unlink(missing_ok=True)
     return item

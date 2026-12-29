@@ -68,7 +68,7 @@ def choose(app: Frame, option: str) -> None:
 
 
 def open_item(app: Frame, show: str, name: str) -> None:
-    app.goto(f"{URL}/?show={show}")
+    app.goto(f"{URL}/boxes?show={show}")
     app.locator("tbody a", has_text=name).first.click()
     expect(app.get_by_label("Your own price")).to_be_visible()
 
@@ -81,9 +81,10 @@ def prices(app: Frame) -> list[float]:
 
 def check_scanning(app: Frame) -> None:
     with step(app, "a box scans by itself and starts as New sealed"):
+        app.get_by_role("link", name="Scan").click()
+        expect(app.get_by_label("Type")).to_have_value("new")
         pick_box(app, "Sony")
         see(app, "Photograph the box")
-        expect(app.get_by_label("Type")).to_have_value("new")
     with step(app, "take, retake and save a photo"):
         take_photo(app)
         button(app, "Retake photo").click()
@@ -93,15 +94,16 @@ def check_scanning(app: Frame) -> None:
         app.page.wait_for_timeout(1_500)
         see(app, "Box saved")
     with step(app, "a lost connection explains itself, and trying again saves the box"):
+        app.get_by_label("Type").select_option("used")
         pick_box(app, "LEGO")
         take_photo(app)
-        app.get_by_label("Type").select_option("used")
         app.page.route("**/photos", lambda route: route.abort())
         app.get_by_role("button", name="Next", exact=True).click()
         see(app, re.compile("not saved"))
         app.page.unroute("**/photos")
         button(app, "Try again").click()
         see(app, "Box saved")
+        app.get_by_label("Type").select_option("new")
     with step(app, "scan boxes whose research will fail or find little"):
         scan(app, "Obscure")
         scan(app, "Vintage")
@@ -177,10 +179,10 @@ def check_home(app: Frame) -> None:
         for option, descending in (("Highest price", True), ("Lowest price", False)):
             choose(app, option)
             shown = prices(app)
-            assert shown[:4] == sorted(shown[:4], reverse=descending), shown
-            assert all(price != price for price in shown[4:]), shown
+            assert shown[:5] == sorted(shown[:5], reverse=descending), shown
+            assert all(price != price for price in shown[5:]), shown
     with step(app, "filters show their count and keep the sorting"):
-        for option in ("Research failed", "To approve", "Needs photo"):
+        for option in ("Research failed", "To approve"):
             choose(app, option)
             label = app.locator(FILTER_BUTTON).inner_text()
             count = re.fullmatch(rf"{option} \((\d+)\) · Lowest price", label)
@@ -212,10 +214,8 @@ def check_item(app: Frame) -> None:
         see(app, re.compile("^Approved"))
         expect(app.get_by_text("Not saved yet")).to_have_count(0)
         expect(app.get_by_role("button", name="Save")).to_have_count(0)
-    with step(app, "adding a missing photo starts the research"):
-        open_item(app, "scanned", "Nintendo")
-        app.page.evaluate("window.box = '045496590116'")
-        app.get_by_text("Add photo").click()
+    with step(app, "a box with a skipped photo still gets priced"):
+        open_item(app, "all", "Nintendo")
         title = app.get_by_role("textbox", name="Title")
         expect(title).to_have_value("Nintendo Switch Pro Controller", timeout=RESEARCH_MS)
     with step(app, "pick a missing category and approve"):
@@ -247,12 +247,12 @@ def check_item(app: Frame) -> None:
 
 def check_selling(app: Frame) -> None:
     with step(app, "select all and approve from Home"):
-        app.goto(f"{URL}/?show=awaiting_approval")
+        app.goto(f"{URL}/boxes?show=awaiting_approval")
         app.get_by_label("Select all").check()
         button(app, "Approve 1 item").click()
         see(app, re.compile("Approved 1 item"))
     with step(app, "export a file, then download it again"):
-        app.goto(f"{URL}/?show=approved")
+        app.goto(f"{URL}/boxes?show=approved")
         with app.page.expect_download() as first:
             button(app, "Export 3 items").click()
         app.get_by_role("link", name="How to upload it").click()
@@ -290,7 +290,7 @@ def check_other_pages(app: Frame) -> None:
         see(app, "Page not found")
     with step(app, "Home explains when the app can't be reached, and recovers"):
         app.page.route("**/api/**", lambda route: route.abort())
-        app.goto(URL)
+        app.goto(f"{URL}/boxes")
         see(app, re.compile("Can.t load your items"))
         app.page.unroute("**/api/**")
         button(app, "Try again").click()
@@ -298,7 +298,7 @@ def check_other_pages(app: Frame) -> None:
 
 
 def check_desktop(app: Frame) -> None:
-    app.goto(URL)
+    app.goto(f"{URL}/boxes")
     with step(app, "desktop: the table shows every column"):
         for column in ("Name", "Price", "make", "Status", "Added"):
             expect(app.get_by_role("columnheader", name=column)).to_be_visible()
@@ -327,10 +327,19 @@ def check_simulation(page: Page, app: Frame) -> None:
         if app is page.main_frame:
             page.get_by_text(re.compile("What.s happening")).click()
         page.get_by_role("button", name="Simulate a box").click()
-        for text in ("Looking up barcode", "Reading the photo", "Fetching sales", "bad matches"):
+        for text in ("Looking up barcode", "Writing the listing", "Fetching sales", "bad matches"):
             see(page.main_frame, re.compile(text), RESEARCH_MS)
         see(page.main_frame, "Market price $205", RESEARCH_MS)
         see(app, "$174.25", RESEARCH_MS)
+
+
+def check_homepage(page: Page) -> None:
+    with step(page.main_frame, "the homepage links to the demo and refuses sign-ups"):
+        expect(page.get_by_role("link", name="Try the demo")).to_have_attribute(
+            "href", re.compile("/phone$")
+        )
+        page.get_by_role("button", name="Sign up").click()
+        see(page.main_frame, re.compile("Not taking sign-ups"))
 
 
 def open_page(browser: Browser, path: str) -> Page:
@@ -359,9 +368,10 @@ def main() -> None:
         check_selling(phone)
         check_other_pages(phone)
         check_simulation(page, phone)
-        desktop = open_page(browser, "/")
+        desktop = open_page(browser, "/boxes")
         check_desktop(desktop.main_frame)
         check_simulation(desktop, desktop.main_frame)
+        check_homepage(open_page(browser, "/"))
         browser.close()
     if browser_errors:
         sys.exit(f"Browser errors: {browser_errors}")

@@ -78,12 +78,13 @@ export function Aim({ className = "border-line" }: { className?: string }) {
 interface CameraProps {
   say: Say;
   ignore?: string;
+  above: ReactNode;
   under: ReactNode;
   onCode: (code: string) => void;
   onFail: (problem: Say) => void;
 }
 
-export function Camera({ say, ignore, under, onCode, onFail }: CameraProps) {
+export function Camera({ say, ignore, above, under, onCode, onFail }: CameraProps) {
   const { video, live } = useLiveCamera(true, onFail);
   const report = useEffectEvent(onCode);
   const fail = useEffectEvent(onFail);
@@ -131,6 +132,7 @@ export function Camera({ say, ignore, under, onCode, onFail }: CameraProps) {
   return (
     <Step
       {...(live ? say : STARTING)}
+      above={above}
       view={
         <>
           <LiveVideo video={video} live={live} label="Live camera. Point it at the barcode." />

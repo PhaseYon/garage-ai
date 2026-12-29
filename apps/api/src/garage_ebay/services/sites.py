@@ -7,6 +7,8 @@ from typing import Any
 
 import httpx
 
+from garage_ebay.tracing import tracer
+
 WINDOW_SECONDS = 61
 MONTHLY_LIMIT_CODES = {"quota_exceeded", "quota_reached"}
 
@@ -41,11 +43,13 @@ class Site:
     ) -> httpx.Response:
         async with self._slots:
             await self._wait_for_turn()
-            try:
-                response = await self.client.get(path, headers=headers, params=params)
-            except httpx.HTTPError as error:
-                logger.warning("%s can't be reached: %r", self.name, error)
-                raise SiteUnavailableError from error
+            with tracer.start_as_current_span(self.name, attributes=dict(params)) as span:
+                try:
+                    response = await self.client.get(path, headers=headers, params=params)
+                except httpx.HTTPError as error:
+                    logger.warning("%s can't be reached: %r", self.name, error)
+                    raise SiteUnavailableError from error
+                span.set_attribute("status", response.status_code)
         if response.status_code == httpx.codes.TOO_MANY_REQUESTS:
             self._pause = _limit_reached(response)
             logger.warning("%s is paused until %s", self.name, self._pause.until)

@@ -1,5 +1,11 @@
 import type { Item } from "./types";
 
+declare global {
+  interface Window {
+    Clerk?: { session?: { getToken: () => Promise<string | null> } | null };
+  }
+}
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -10,6 +16,7 @@ export class ApiError extends Error {
 }
 
 const INPUT_ERRORS: Record<string, string> = {
+  email: "Enter an email address, like name@example.com.",
   upc: "That barcode doesn’t look right. Check its 12 or 13 digits.",
   item_id: "Item not found.",
   title: "The title can have up to 80 characters.",
@@ -30,7 +37,10 @@ function readableDetail(body: unknown): string {
 }
 
 export async function request(path: string, init?: RequestInit): Promise<Response> {
-  const response = await fetch(`/api${path}`, init).catch(() => {
+  const token = await window.Clerk?.session?.getToken();
+  const headers = new Headers(init?.headers);
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const response = await fetch(`/api${path}`, { ...init, headers }).catch(() => {
     throw new Error("Can't reach the app. Check your connection.");
   });
   if (!response.ok) {
@@ -47,7 +57,7 @@ export async function api<T>(path: string, method = "GET", body?: object): Promi
     headers: body && !isForm ? { "Content-Type": "application/json" } : undefined,
     body: isForm ? body : body && JSON.stringify(body),
   });
-  return response.json() as Promise<T>;
+  return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
 export function uploadPhoto(itemId: string, photo: File): Promise<Item> {

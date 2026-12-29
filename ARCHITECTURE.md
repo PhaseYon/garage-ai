@@ -12,13 +12,12 @@ The browser only talks to the web app, which passes `/api/*` on to the API. All 
 ## An item's life
 
 ```text
-scanned → photographed → awaiting approval → approved → exported → listed → sold → shipped
+scanned → awaiting approval → approved → exported → listed → sold → shipped
 ```
 
 | Moves to | When |
 | --- | --- |
-| photographed | It has a photo |
-| awaiting approval | It also has a title and a price |
+| awaiting approval | It has a title and a price |
 | approved | You approve it, which locks the price. It needs a category too |
 | exported | It's written to a file |
 | listed, sold, shipped | You say so |
@@ -45,6 +44,8 @@ Editing an approved item sends it back for approval.
 | The eBay file | `services/exports.py` |
 | Category search | `services/categories.py` |
 | Photo cleaning and storage | `services/photos.py` |
+| Who can do what | `routes/access.py`, `services/auth.py` |
+| Traces and error reports | `tracing.py` |
 | Tables | `models.py` |
 | What the API accepts and returns | `schemas.py` |
 | Web addresses | `routes/` |
@@ -53,10 +54,12 @@ Editing an approved item sends it back for approval.
 
 | To change | Open |
 | --- | --- |
-| A screen | `app/` (one folder per page) |
+| A screen | `app/(app)/` (one folder per page) |
 | A part of a screen | `components/` |
 | Buttons, fields, the big number, the main button's spot | `components/ui.tsx` |
 | Colors, text sizes | `app/globals.css` |
+| The homepage and login | `app/page.tsx`, `app/login/` |
+| Who gets in, and managing people | `components/login-gate.tsx`, `components/people.tsx` |
 | The menu | `components/nav.tsx` |
 | Status names, filters, sorting, totals | `lib/items.ts` |
 | Home's table and its Filter menu | `components/item-table.tsx`, `components/filter-menu.tsx` |
@@ -72,12 +75,14 @@ Editing an approved item sends it back for approval.
 
 Every box waits in a queue, which is just the `items` table: `research_state` is `waiting` and `research_at` says when to start. One worker in the API takes the oldest waiting box and works on up to 8 at once, all async.
 
-1. **Scan:** `services/research.py` looks up the barcode at UPCitemdb and saves the product name. Then the box waits for its first photo.
-2. **Listing:** Haiku reads the photos and product name, writes the title, description and category, and picks search words. This is saved straight away. If nothing names the product, the app asks you.
+1. **Scan:** `services/research.py` looks up the barcode at UPCitemdb and saves the product name. If there is no name, the app asks you and waits.
+2. **Listing:** Haiku reads the product name and writes the title, description and category, and picks search words. This is saved straight away.
 3. **Sales:** SoldComps returns recent sales, and Haiku marks the bad matches by row number.
 4. **More data:** with fewer than 3 good sales in 60 days, CompsAPI adds older sales and live listings.
 5. **Price:** Sonnet decides the market price and explains it. It can search the web if it's still unsure.
 6. **Your price:** `services/pricing.py` takes off the discount and works out the fees.
+
+Photos are separate: they are saved with the box, and Claude never sees them.
 
 Home and the item page refresh every 5 seconds and show the result. With fewer than 3 good sales, it's marked low confidence. With no price at all, the research fails.
 
@@ -92,6 +97,10 @@ Home and the item page refresh every 5 seconds and show the result. With fewer t
 | The app restarts | Unfinished boxes go back in the queue |
 
 Failed attempts don't use up a retry, but Anthropic may still charge for them.
+
+## Logins
+
+Clerk checks the password and signs a token. The API checks that token on every request, then looks up the email's role in the `members` table. The web app only hides things; the API is what refuses. If Clerk isn't set up, every request is refused. Only `AUTH=local`, used by `./start.sh live`, the test app and the tests, skips the login.
 
 ## Choices worth knowing
 

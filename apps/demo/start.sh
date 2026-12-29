@@ -6,7 +6,7 @@ docker compose up -d --wait db
 docker compose exec -T db createdb -U garage garage_ebay_demo 2>/dev/null || true
 [ -f apps/api/.env ] || cp apps/api/.env.example apps/api/.env
 
-export API_URL=http://127.0.0.1:3100/api DIST_DIR=build
+export API_URL=http://127.0.0.1:3100/api DIST_DIR=build NEXT_PUBLIC_AUTH=local
 (cd apps/web && pnpm install --frozen-lockfile && pnpm build)
 
 trap 'kill 0' EXIT

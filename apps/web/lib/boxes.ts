@@ -1,10 +1,9 @@
 import { useSyncExternalStore } from "react";
-import { api, errorMessage, uploadPhoto } from "./api";
-import type { Condition, Item } from "./types";
+import { errorMessage, uploadPhoto } from "./api";
+import type { Item } from "./types";
 
 export interface Box {
   item: Item;
-  condition: Condition;
   photo?: File;
 }
 
@@ -19,12 +18,11 @@ function put(box: SavedBox): void {
 }
 
 export async function saveBox(box: Box): Promise<void> {
-  const { item, condition, photo } = box;
+  const { item, photo } = box;
   put({ ...box, state: "saving" });
   try {
-    if (condition !== item.condition) await api(`/items/${item.id}`, "PATCH", { condition });
     if (photo) await uploadPhoto(item.id, photo);
-    put({ item, condition, state: "saved" });
+    put({ item, state: "saved" });
   } catch (error) {
     put({ ...box, state: "failed", error: errorMessage(error) });
   }

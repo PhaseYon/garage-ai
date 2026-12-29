@@ -5,12 +5,15 @@ from typing import Any
 
 import httpx2
 import pytest
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from garage_ebay.config import get_settings
 from garage_ebay.schemas import Comparable
 from garage_ebay.services import claude
 from garage_ebay.services.claude import ResearchError
 from garage_ebay.services.sites import SiteBusyError
+from garage_ebay.tracing import provider
 
 PRICE = json.dumps({"reasoning": "Three recent sales.", "price": 189.5, "web_listings": []})
 Reply = Callable[..., list[dict[str, Any]]]
@@ -72,7 +75,7 @@ def test_sonnet_prices_from_good_listings(anthropic_reply: Reply) -> None:
 
     assert decision.price == 189.5
     request = requests[0]
-    facts = json.loads(request["messages"][0]["content"][0]["text"])
+    facts = json.loads(request["messages"][0]["content"])
     assert request["model"] == claude.SONNET
     assert request["fallbacks"] == "default"
     assert [row["total_price"] for row in facts["sales"]] == ["180.00"]
@@ -100,24 +103,37 @@ def test_sonnet_can_search_only_with_too_few_good_sales(
     assert [tool["max_uses"] for tool in tools] == ([3] if can_search else [])
 
 
-def test_haiku_reads_the_photos(anthropic_reply: Reply) -> None:
+def test_a_trace_records_the_answer_and_its_cost(anthropic_reply: Reply) -> None:
+    anthropic_reply(PRICE)
+    saved = InMemorySpanExporter()
+    provider.add_span_processor(SimpleSpanProcessor(saved))
+
+    decide(sale("180"))
+
+    (span,) = saved.get_finished_spans()
+    assert span.attributes
+    assert span.name == "claude PriceDecision"
+    assert "189.5" in str(span.attributes["answer"])
+    assert (span.attributes["input_tokens"], span.attributes["output_tokens"]) == (1, 1)
+    assert span.attributes["token_dollars"] == pytest.approx(0.000012)
+
+
+def test_haiku_writes_the_listing_from_text(anthropic_reply: Reply) -> None:
     listing: dict[str, object] = {
-        "box_text": "SONY",
-        "product": None,
-        "search": None,
+        "product": "Sony",
+        "search": "sony",
         "title": "",
         "paragraphs": [],
         "category_path": None,
     }
     requests = anthropic_reply(json.dumps(listing))
 
-    asyncio.run(claude.write_listing([b"photo"], {"condition": "new"}))
+    asyncio.run(claude.write_listing({"condition": "new"}))
 
     request = requests[0]
     assert request["model"] == claude.HAIKU
     assert "fallbacks" not in request
-    assert [part["type"] for part in request["messages"][0]["content"]] == ["image", "text"]
-    assert request["messages"][0]["content"][0]["source"]["media_type"] == "image/jpeg"
+    assert json.loads(request["messages"][0]["content"]) == {"condition": "new"}
 
 
 def test_bad_matches_change_no_prices(anthropic_reply: Reply) -> None:
