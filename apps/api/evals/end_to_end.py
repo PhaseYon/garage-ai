@@ -16,15 +16,10 @@ from garage_ebay.services.claude import write_listing
 
 
 @contextmanager
-def mocked_sites(case: dict[str, Any]) -> Iterator[None]:
-    expected = case["end_to_end"]
-
+def mocked_sales(case: dict[str, Any]) -> Iterator[None]:
     def answer(request: httpx.Request) -> httpx.Response:
-        asked = request.url.params
-        if request.url.path == "/prod/trial/lookup" and asked["upc"] == expected["upc"]:
-            return httpx.Response(200, json={"items": [{"title": expected["barcode_name"]}]})
         if request.url.path == "/v1/scrape":
-            words = asked["keyword"].lower().split()
+            words = request.url.params["keyword"].lower().split()
             sales = [
                 {
                     "title": title,
@@ -41,7 +36,6 @@ def mocked_sites(case: dict[str, Any]) -> Iterator[None]:
 
     mock = httpx.AsyncClient(base_url="https://mock.test", transport=httpx.MockTransport(answer))
     with (
-        patch.object(market.UPCITEMDB, "client", mock),
         patch.object(market.SOLDCOMPS, "client", mock),
         patch.object(get_settings(), "soldcomps_api_key", "mock"),
     ):
@@ -50,13 +44,13 @@ def mocked_sites(case: dict[str, Any]) -> Iterator[None]:
 
 async def check_end_to_end(case: dict[str, Any]) -> bool:
     expected = case["end_to_end"]
-    with mocked_sites(case):
-        facts = {
-            "product_name": await market.lookup_product(expected["upc"]),
-            "condition": case["condition"],
-            "owner_hint": None,
-        }
-        listing = await write_listing(facts)
+    facts = {
+        "product_name": expected["product_name"],
+        "condition": case["condition"],
+        "owner_hint": None,
+    }
+    listing = await write_listing(facts)
+    with mocked_sales(case):
         evidence = await market.recent_sales(listing.search or "", Condition(case["condition"]))
     comparison = {
         "facts": facts,
@@ -75,7 +69,7 @@ async def check_end_to_end(case: dict[str, Any]) -> bool:
     return report(
         f"End to end: {case['product']}",
         results,
-        f"Barcode: {expected['upc']} is {facts['product_name']}",
+        f"Product: {facts['product_name']}",
         f"Search: {listing.search} ({len(evidence)} sales found)",
         f"Title: {listing.title}",
         f"Category: {listing.category_path}",

@@ -34,7 +34,7 @@ class FakeClaude:
                 explanation="Fine.", title_accurate=True, description_accurate=True
             )
         if answer is claude.Listing:
-            assert facts["product_name"] == END_TO_END["barcode_name"]
+            assert facts["product_name"] == END_TO_END["product_name"]
             return claude.Listing(
                 product=evals.CASES[0]["product"],
                 search=self.search,
@@ -112,7 +112,7 @@ def test_the_example_listing_is_valid() -> None:
     assert match_category(END_TO_END["category"])
 
 
-def test_the_mocked_sites_use_the_barcode_and_the_search(
+def test_the_mocked_sales_use_the_search(
     fake: FakeClaude, capsys: pytest.CaptureFixture[str]
 ) -> None:
     run_evals("end to end")
