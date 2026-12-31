@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     queue_url: str | None = None
     aws_region: str = "us-east-2"
     web_url: str = "http://localhost:3000"
+    ships_from: str = ""
     sentry_dsn: str | None = None
     otel_exporter_otlp_endpoint: str | None = None
     otel_exporter_otlp_headers: str = ""

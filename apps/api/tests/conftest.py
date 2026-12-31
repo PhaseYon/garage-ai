@@ -139,6 +139,7 @@ def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(get_settings(), "photo_dir", tmp_path / "photos")
     monkeypatch.setattr(get_settings(), "anthropic_api_key", None)
     monkeypatch.setattr(get_settings(), "s3_bucket", None)
+    monkeypatch.setattr(get_settings(), "ships_from", "Springfield, IL")
     monkeypatch.setattr(get_settings(), "queue_url", None)
     monkeypatch.setattr(get_settings(), "soldcomps_api_key", "sold-key")
     monkeypatch.setattr(get_settings(), "compsapi_api_key", "comps-key")

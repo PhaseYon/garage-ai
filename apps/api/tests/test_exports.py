@@ -187,7 +187,7 @@ def test_a_live_row_has_everything_ebay_requires(session: Session) -> None:
         "*Duration": "GTC",
         "*StartPrice": "49.60",
         "*Quantity": "1",
-        "*Location": "Queens Village, NY",
+        "*Location": "Springfield, IL",
         "ShippingType": "Flat",
         "ShippingService-1:Option": "USPSPriority",
         "ShippingService-1:Cost": "0.00",

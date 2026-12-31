@@ -65,7 +65,7 @@ To let someone else in, invite them in Clerk, then add the same email under Sett
 Every priced box saves a trace: each lookup, what Claude was told and answered, tokens, token cost and errors. Traces stay in Postgres until you delete them, with or without the accounts below.
 
 - **Alarms, [Sentry](https://sentry.io/):** put the project's DSN in `SENTRY_DSN`. Then add an alert with the trigger "An event or issue activity is captured" that emails you, throttled to 60 minutes. An error is sent for every 3 boxes that fail in a row, and for every crash.
-- **Charts, [Grafana Cloud](https://grafana.com/):** copy `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS` from your stack's OpenTelemetry tile. The free plan keeps traces for 14 days.
+- **Charts, [Grafana Cloud](https://grafana.com/):** copy `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS` from your stack's OpenTelemetry tile. Put quotes around the headers, because they have a space in them. The free plan keeps traces for 14 days.
 
 Both go in `apps/api/.env`. To read the latest traces yourself:
 
@@ -115,6 +115,7 @@ This gives you scheduled listings with photos, and a live camera on your phone. 
    DATABASE_URL=the address from Neon
    WEB_URL=https://your-site.vercel.app
    S3_BUCKET=a new name nobody else uses
+   SHIPS_FROM="Your town, NY"
    ```
 
 5. **AWS:** sign in, then deploy. Run the second line again after any change to the API.

@@ -4,6 +4,7 @@ Parameters:
   ImageUri: { Type: String }
   S3BUCKET: { Type: String }
   WEBURL: { Type: String }
+  SHIPSFROM: { Type: String }
   OWNEREMAIL: { Type: String }
   CLERKISSUER: { Type: String }
   DATABASEURL: { Type: String, NoEcho: true }
@@ -24,6 +25,7 @@ Globals:
         S3_BUCKET: !Ref Photos
         QUEUE_URL: !Ref Boxes
         WEB_URL: !Ref WEBURL
+        SHIPS_FROM: !Ref SHIPSFROM
         OWNER_EMAIL: !Ref OWNEREMAIL
         CLERK_ISSUER: !Ref CLERKISSUER
         DATABASE_URL: !Ref DATABASEURL
