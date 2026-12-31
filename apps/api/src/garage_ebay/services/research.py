@@ -13,14 +13,16 @@ from sqlalchemy.orm import Session
 
 from garage_ebay.db import in_session
 from garage_ebay.models import Condition, Item, PriceRun, ResearchState
-from garage_ebay.schemas import Category, Comparable, Findings
-from garage_ebay.services.categories import match_category
+from garage_ebay.schemas import Comparable, Findings
+from garage_ebay.services.categories import Category, match_category
 from garage_ebay.services.claude import (
+    Label,
     Listing,
     PriceDecision,
     ResearchError,
     decide_price,
     mark_bad_matches,
+    read_label,
     write_listing,
 )
 from garage_ebay.services.items import (
@@ -32,17 +34,16 @@ from garage_ebay.services.items import (
 )
 from garage_ebay.services.market import (
     live_listings,
-    lookup_product,
     older_sales,
     recent_sales,
     to_comparables,
 )
+from garage_ebay.services.photos import label_paths
 from garage_ebay.services.pricing import RECENT, enough_sales, to_cents
 from garage_ebay.services.queue import failures_in_a_row, mark_failed, put_back
 from garage_ebay.services.sites import SiteBusyError, SiteUnavailableError
 from garage_ebay.tracing import tracer
 
-MAX_RUNS = 4
 NO_PRICE = "No price found for this product or a similar one."
 
 logger = logging.getLogger(__name__)
@@ -55,24 +56,20 @@ class Box:
     findings: Findings | None
 
 
-def begin_research(
-    session: Session, item: Item, hint: str | None = None, product_name: str | None = None
-) -> None:
+def name_product(session: Session, item: Item, product_name: str) -> None:
     lock_editable(session, item)
     if item.research_state is ResearchState.RUNNING:
         raise ItemRuleError("This item is already being researched.")
-    if len(item.price_runs) >= MAX_RUNS:
-        raise ItemRuleError("This item has used all its research retries.")
-    if product_name or hint != item.research_hint:
-        item.research_findings = None
-    if product_name:
-        item.product_name = product_name
-        item.barcode_checked = True
-    item.research_hint = hint
+    if item.price_runs:
+        raise ItemRuleError("This item already has a price. Edit it instead.")
+    item.product_name = product_name
+    item.label_read = True
+    item.research_findings = None
     item.research_error = None
     item.research_tries = 0
     item.research_at = func.now()
     item.research_state = ResearchState.WAITING
+    refresh_draft_status(item, get_preferences(session))
     session.commit()
 
 
@@ -86,13 +83,13 @@ async def run_research(item_id: uuid.UUID) -> None:
         await in_session(mark_failed, item_id, str(error))
     except Exception:
         logger.exception("Research failed for item %s", item_id)
-        message = "Something went wrong during the research. Try again."
+        message = "Something went wrong during the research."
         await in_session(mark_failed, item_id, message)
 
 
 async def research_box(item_id: uuid.UUID) -> None:
-    if upc := await in_session(unchecked_barcode, item_id):
-        await in_session(save_product_name, item_id, await lookup_product(upc))
+    if photos := await in_session(unread_labels, item_id):
+        await in_session(save_label, item_id, await read_label(photos))
     box = await in_session(load_box, item_id)
     if box is None:
         return
@@ -138,10 +135,22 @@ async def find_price(item_id: uuid.UUID, findings: Findings, box: Box) -> PriceD
         findings.checked = len(findings.comparables)
         await in_session(save_findings, item_id, findings)
 
+    async def decide(*, search_web: bool = False) -> PriceDecision:
+        return await decide_price(
+            item, findings.comparables, findings.live_total, search_web=search_web
+        )
+
     await gather_evidence(add_recent())
-    if not enough_sales(good_sales(findings.comparables), since=date.today() - RECENT):
-        await gather_evidence(add_older(), add_live())
-    decision = await decide_price(item, findings.comparables, findings.live_total)
+    if enough_sales(good_sales(findings.comparables), since=date.today() - RECENT):
+        decision = await decide()
+        if decision.confident:
+            return decision
+    await gather_evidence(add_older(), add_live())
+    if enough_sales(good_sales(findings.comparables)):
+        decision = await decide()
+        if decision.confident:
+            return decision
+    decision = await decide(search_web=True)
     findings.comparables += to_comparables(w.model_dump() for w in decision.web_listings)
     return decision
 
@@ -155,15 +164,18 @@ def good_sales(comparables: list[Comparable]) -> list[date]:
     return [c.sold_on for c in comparables if c.used and c.sold_on]
 
 
-def unchecked_barcode(session: Session, item_id: uuid.UUID) -> str | None:
-    item = session.get_one(Item, item_id)
-    return None if item.barcode_checked else item.upc
+def unread_labels(session: Session, item_id: uuid.UUID) -> list[bytes]:
+    if session.get_one(Item, item_id).label_read:
+        return []
+    return [path.read_bytes() for path in label_paths(item_id)]
 
 
-def save_product_name(session: Session, item_id: uuid.UUID, name: str | None) -> None:
-    item = session.get_one(Item, item_id, with_for_update=True)
-    item.product_name = item.product_name or name
-    item.barcode_checked = True
+def save_label(session: Session, item_id: uuid.UUID, label: Label) -> None:
+    item = lock_unfinished(session, item_id)
+    item.product_name = item.product_name or label.product
+    if item.condition is Condition.NEW:
+        item.condition = label.condition
+    item.label_read = True
     session.commit()
 
 
@@ -180,7 +192,6 @@ def load_box(session: Session, item_id: uuid.UUID) -> Box | None:
         facts={
             "product_name": product_name,
             "condition": item.condition.value,
-            "owner_hint": item.research_hint,
         },
         findings=findings if findings and findings.condition == item.condition else None,
     )
@@ -198,6 +209,8 @@ def save_listing(
     item.title = item.title or textwrap.shorten(listing.title, 80, placeholder="") or None
     item.description = item.description or "\n\n".join(listing.paragraphs)
     item.category_id = item.category_id or (category.id if category else None)
+    item.brand = item.brand or (listing.brand or "")[:65] or None
+    item.item_type = item.item_type or (listing.item_type or "")[:65] or None
     item.research_findings = findings.model_dump(mode="json")
     refresh_draft_status(item, get_preferences(session))
     session.commit()
@@ -215,7 +228,6 @@ def save_price(
     price = to_cents(Decimal(str(decision.price))) if decision.price else None
     item.price_runs.append(
         PriceRun(
-            hint=item.research_hint,
             comparables=[c.model_dump(mode="json") for c in findings.comparables],
             reasoning=decision.reasoning,
             market_price=price,
@@ -223,7 +235,7 @@ def save_price(
     )
     item.research_findings = None
     item.market_price = price or item.market_price
-    confident = price and enough_sales(good_sales(findings.comparables))
+    confident = price and decision.confident and enough_sales(good_sales(findings.comparables))
     item.research_state = ResearchState.READY if confident else ResearchState.LOW_CONFIDENCE
     if not price:
         item.research_state = ResearchState.FAILED

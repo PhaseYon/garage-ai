@@ -3,18 +3,23 @@ if (window.parent !== window) {
 
   const sample = (name) => {
     if (!images.has(name)) {
-      images.set(name, Object.assign(new Image(), { src: `/demo/samples/${name}` }));
+      const image = Object.assign(new Image(), { src: `/demo/samples/${name}` });
+      image.onerror = () => images.delete(name);
+      images.set(name, image);
     }
     return images.get(name);
   };
 
+  const sampleName = () => {
+    const wantsLabel = /label|text/i.test(document.querySelector("h1")?.textContent);
+    return `${window.parent.box}${wantsLabel ? "-label" : ""}.jpg`;
+  };
+
   const drawFrame = (canvas) => {
     const context = canvas.getContext("2d");
-    const upc = window.parent.box;
-    const isPhotoStep = document.querySelector("h1")?.textContent === "Photograph the box";
     context.fillStyle = "#8a8f98";
     context.fillRect(0, 0, canvas.width, canvas.height);
-    if (!upc) {
+    if (!window.parent.box) {
       context.fillStyle = "#fff";
       context.font = "40px sans-serif";
       context.textAlign = "center";
@@ -22,10 +27,10 @@ if (window.parent !== window) {
       context.fillText("from the list", 640, 395);
       return;
     }
-    const image = sample(isPhotoStep ? `${upc}.jpg` : `bar-${upc}.png`);
-    if (!image.complete) return;
-    if (isPhotoStep) context.drawImage(image, 280, 0, 720, 720);
-    else context.drawImage(image, 400, 225, 480, 270);
+    const image = sample(sampleName());
+    if (!image.naturalWidth) return;
+    const width = (image.width * 720) / image.height;
+    context.drawImage(image, (1280 - width) / 2, 0, width, 720);
   };
 
   const getUserMedia = async () => {
@@ -44,11 +49,9 @@ if (window.parent !== window) {
 
   const givePhoto = async (event) => {
     const input = event.target;
-    const upc = window.parent.box;
-    if (!upc || input.type !== "file") return;
+    if (!window.parent.box || input.type !== "file") return;
     event.preventDefault();
-    const isBarcode = /barcode/i.test(input.closest("label")?.textContent);
-    const name = isBarcode ? `bar-${upc}.png` : `${upc}.jpg`;
+    const name = sampleName();
     const photo = await (await fetch(`/demo/samples/${name}`)).blob();
     const files = new DataTransfer();
     files.items.add(new File([photo], name, { type: photo.type }));

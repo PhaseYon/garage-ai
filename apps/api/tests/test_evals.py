@@ -6,11 +6,17 @@ import pytest
 from pydantic import BaseModel
 
 from evals import __main__ as evals
-from evals import judge, prices
+from evals import judge, labels, prices
+from garage_ebay.models import Condition
 from garage_ebay.services import claude
 from garage_ebay.services.categories import match_category
 
 END_TO_END = evals.CASES[0]["end_to_end"]
+LABEL_PRODUCT = "HP 653957-001 600GB"
+HARD_DRIVES = (
+    "Computers/Tablets & Networking > Drives, Storage & Blank Media > "
+    "Hard Drives (HDD, SSD & NAS) > Internal Hard Disk Drives"
+)
 
 
 class FakeClaude:
@@ -20,11 +26,14 @@ class FakeClaude:
         self.judge_is_strict = True
         self.category = END_TO_END["category"]
         self.search = "sony wh-1000xm4"
+        self.label_title = LABEL_PRODUCT
 
     async def ask(
         self, _: str, answer: type[BaseModel], __: str, facts: Any, *___: Any, **options: Any
     ) -> BaseModel:
         self.calls[answer] += 1
+        if answer is claude.Label:
+            return claude.Label(product=LABEL_PRODUCT, condition=Condition.NEW)
         assert "tools" not in options
         if answer is judge.ReasoningVerdict:
             unsound = self.judge_is_strict and facts["reasoning"] == prices.UNSOUND
@@ -34,6 +43,16 @@ class FakeClaude:
                 explanation="Fine.", title_accurate=True, description_accurate=True
             )
         if answer is claude.Listing:
+            if facts["product_name"] == LABEL_PRODUCT:
+                return claude.Listing(
+                    product=LABEL_PRODUCT,
+                    search=LABEL_PRODUCT,
+                    title=self.label_title,
+                    paragraphs=["A hard drive."],
+                    category_path=HARD_DRIVES,
+                    brand="HP",
+                    item_type="Internal Hard Drive",
+                )
             assert facts["product_name"] == END_TO_END["product_name"]
             return claude.Listing(
                 product=evals.CASES[0]["product"],
@@ -41,13 +60,21 @@ class FakeClaude:
                 title=END_TO_END["title"],
                 paragraphs=[END_TO_END["description"]],
                 category_path=self.category,
+                brand="Sony",
+                item_type="Headphones",
             )
-        case = next(c for c in evals.CASES if c["product"] == facts["item"]["product"])
+        cases = [*evals.CASES, {"product": LABEL_PRODUCT, **labels.SALES}]
+        case = next(c for c in cases if c["product"] == facts["item"]["product"])
         if answer is claude.BadMatches:
             bad = [claude.BadMatch(row=row, reason="Bad") for row in case.get("bad_rows", [])]
             return claude.BadMatches(bad_matches=bad)
         price = sum(case["fair_price"]) / 2 * self.price_factor
-        return claude.PriceDecision(reasoning="Fair.", price=price, web_listings=[])
+        return claude.PriceDecision(
+            reasoning="Fair.",
+            price=price,
+            confident=case.get("confident", True),
+            web_listings=[],
+        )
 
 
 @pytest.fixture
@@ -67,7 +94,7 @@ def run_evals(*words: str) -> str | None:
 
 @pytest.mark.parametrize(
     ("words", "calls"),
-    [([], 13), (["all"], 55), (["end", "to", "end"], 6), (["parts"], 9)],
+    [([], 13), (["all"], 146), (["end", "to", "end"], 6), (["parts"], 9), (["label"], 86)],
 )
 def test_good_answers_pass(fake: FakeClaude, words: list[str], calls: int) -> None:
     assert run_evals(*words) is None
@@ -90,6 +117,12 @@ def test_a_wrong_category_stops_the_run(fake: FakeClaude) -> None:
     fake.category = "Books & Magazines > Books"
 
     assert "0 of 2 passed" in str(run_evals())
+
+
+def test_a_listing_that_repeats_the_note_stops_the_run(fake: FakeClaude) -> None:
+    fake.label_title = f"{LABEL_PRODUCT} NOT FOR RESALE"
+
+    assert "0 of 7 passed" in str(run_evals("label"))
 
 
 def test_a_judge_that_accepts_anything_stops_the_run(fake: FakeClaude) -> None:

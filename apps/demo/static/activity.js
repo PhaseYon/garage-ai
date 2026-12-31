@@ -1,5 +1,5 @@
 const POLL_MS = 400;
-const SAMPLE = "027242919112";
+const SAMPLE = "sony";
 const OPEN = "activity-open";
 const phone = document.querySelector("iframe");
 
@@ -9,7 +9,7 @@ const STYLE = `
   :host(.floating) { position: fixed; z-index: 50; right: 16px; bottom: 16px; }
   :host(.floating) details { max-width: calc(100vw - 32px); border: 1px solid #8a8a93; }
   :host(.floating) details:not([open]) { width: auto; padding: 8px 16px; }
-  @media (max-width: 47.99rem) { :host(.floating) { bottom: 80px; } }
+  @media (max-width: 47.99rem) { :host(.floating) { bottom: 220px; } }
   summary { font-weight: 600; cursor: pointer; }
   button { width: 100%; margin: 12px 0; padding: 10px; border: 0; border-radius: 10px;
     background: #002fa7; color: #fff; font: inherit; cursor: pointer; }
@@ -32,20 +32,17 @@ function openItem(id) {
   (phone?.contentWindow ?? window).location.assign(`/items/${id}`);
 }
 
-async function post(path, options) {
-  const response = await fetch(`/api/items/${path}`, { method: "POST", ...options });
-  if (!response.ok) throw new Error(path);
-  return response.json();
-}
+const sample = async (name) => (await fetch(`/demo/samples/${name}.jpg`)).blob();
 
 async function simulate() {
-  const { id } = await post("scan", {
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ upc: SAMPLE, confirm_duplicate: true }),
-  });
   const body = new FormData();
-  body.append("file", await (await fetch(`/demo/samples/${SAMPLE}.jpg`)).blob(), "box.jpg");
-  await post(`${id}/photos`, { body });
+  body.append("label", await sample(`${SAMPLE}-label`), "label.jpg");
+  const response = await fetch("/api/items/scan", { method: "POST", body });
+  if (!response.ok) throw new Error("scan");
+  const { id } = await response.json();
+  const photo = new FormData();
+  photo.append("file", await sample(SAMPLE), "box.jpg");
+  await fetch(`/api/items/${id}/photos`, { method: "POST", body: photo });
   openItem(id);
 }
 

@@ -2,8 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 
-from garage_ebay.schemas import Category
-from garage_ebay.services.categories import search_categories
+from garage_ebay.services.categories import Category, search_categories
 
 router = APIRouter(prefix="/categories", tags=["categories"])
 

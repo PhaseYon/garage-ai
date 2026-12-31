@@ -2,15 +2,13 @@ from collections.abc import Iterable
 from contextlib import suppress
 from typing import Any
 
-import httpx
 from pydantic import ValidationError
 
 from garage_ebay.config import get_settings
 from garage_ebay.models import Condition
 from garage_ebay.schemas import Comparable
-from garage_ebay.services.sites import Site, SiteBusyError, SiteUnavailableError
+from garage_ebay.services.sites import Site, SiteUnavailableError
 
-UPCITEMDB = Site("UPCitemdb", "https://api.upcitemdb.com", per_minute=6, at_once=1)
 SOLDCOMPS = Site("SoldComps", "https://api.sold-comps.com", per_minute=60, at_once=8)
 COMPSAPI = Site("CompsAPI", "https://api.compsapi.com", per_minute=10, at_once=8)
 
@@ -20,20 +18,6 @@ OLDER_DAYS = 1095
 LIVE_COUNT = 50
 SOLDCOMPS_CONDITIONS = {Condition.NEW: "new", Condition.USED: "used"}
 COMPSAPI_CONDITIONS = {Condition.FOR_PARTS: "parts"}
-
-
-async def lookup_product(upc: str) -> str | None:
-    try:
-        response = await UPCITEMDB.get("/prod/trial/lookup", upc=upc)
-    except SiteUnavailableError as error:
-        raise SiteBusyError from error
-    if response.status_code in (httpx.codes.NOT_FOUND, httpx.codes.BAD_REQUEST):
-        return None
-    try:
-        items = response.raise_for_status().json()["items"]
-        return str(items[0]["title"]).strip() or None if items else None
-    except (httpx.HTTPStatusError, ValueError, LookupError, TypeError) as error:
-        raise SiteBusyError from error
 
 
 async def recent_sales(search: str, condition: Condition) -> list[Comparable]:

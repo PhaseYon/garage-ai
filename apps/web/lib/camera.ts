@@ -10,7 +10,7 @@ export async function openCamera(): Promise<MediaStream> {
   const open = await opening?.catch(() => undefined);
   if (open?.active) return open;
   opening = navigator.mediaDevices.getUserMedia({
-    video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } },
+    video: { facingMode: "environment", width: { ideal: 3840 }, height: { ideal: 2160 } },
   });
   return opening;
 }

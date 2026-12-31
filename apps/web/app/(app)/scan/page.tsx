@@ -1,102 +1,74 @@
 "use client";
 
 import { useState } from "react";
-import { BarcodeInput, type ScanMode } from "@/components/barcode-input";
-import { BoxPhoto } from "@/components/box-photo";
-import { ItemRow } from "@/components/item-row";
-import { Step } from "@/components/step";
-import { Button } from "@/components/ui";
+import { NameForm } from "@/components/product-name";
+import { TakePhoto } from "@/components/take-photo";
 import { UnnamedBox } from "@/components/unnamed-box";
-import { api, ApiError } from "@/lib/api";
-import { type Box, saveBox, useBoxes } from "@/lib/boxes";
-import { useAction } from "@/lib/hooks";
-import type { Condition, Item } from "@/lib/types";
+import { addPhoto, startBox, useBoxes } from "@/lib/boxes";
 
-const SAVED_TITLES = { saving: "Saving box…", saved: "Box saved", failed: "Photo not saved" };
-
-function existingItems(error: unknown): Item[] | undefined {
-  if (!(error instanceof ApiError)) return undefined;
-  return (error.body as { existing_items?: Item[] } | null)?.existing_items;
-}
+const MAX_LABELS = 5;
+const LAST_BOX = { saving: "Saving the last box…", saved: "Last box saved.", failed: "" };
 
 export default function ScanPage() {
-  const scanning = useAction();
-  const boxes = useBoxes();
-  const [item, setItem] = useState<Item>();
-  const [duplicate, setDuplicate] = useState<{ code: string; items: Item[] }>();
-  const [condition, setCondition] = useState<Condition>("new");
-  const [mode, setMode] = useState<ScanMode>("camera");
-  const [lastCode, setLastCode] = useState<string>();
-  const [lastId, setLastId] = useState<string>();
-  const lastBox = boxes.find((box) => box.item.id === lastId);
-  const problem = scanning.error ? { title: "Box not added", hint: scanning.error } : undefined;
+  const last = useBoxes().at(-1);
+  const [labels, setLabels] = useState<File[]>([]);
+  const [box, setBox] = useState<number>();
 
-  const scan = (code: string, confirmDuplicate = false) =>
-    scanning.run(async () => {
-      setLastCode(code);
-      try {
-        const body = { upc: code, condition, confirm_duplicate: confirmDuplicate };
-        setItem(await api<Item>("/items/scan", "POST", body));
-        setDuplicate(undefined);
-      } catch (error) {
-        const items = existingItems(error);
-        if (!items) throw error;
-        setDuplicate({ code, items });
-      }
-    });
-
-  const changeMode = (next: ScanMode) => {
-    scanning.clearError();
-    setMode(next);
+  const start = (finished: File[]) => {
+    setBox(startBox({ labels: finished }));
+    setLabels([]);
   };
 
-  const finish = (box: Box) => {
-    setItem(undefined);
-    setLastId(box.item.id);
-    void saveBox(box);
-  };
-
-  if (item) return <BoxPhoto item={item} onDone={finish} />;
-
-  if (duplicate) {
+  if (box !== undefined) {
     return (
-      <Step
-        title={problem?.title ?? "You already have this one"}
-        hint={problem?.hint ?? `Barcode ${duplicate.code}`}
-        action={
-          <Button variant="dot" disabled={scanning.busy} onClick={() => scan(duplicate.code, true)}>
-            {scanning.busy ? "Adding…" : "Add\nanother"}
-          </Button>
+      <TakePhoto
+        key="box"
+        title="Photograph the closed box"
+        hint="Buyers will see this one, so keep the labels out."
+        check="Good for the listing?"
+        onDone={(photo) => {
+          addPhoto(box, photo);
+          setBox(undefined);
+        }}
+        onSkip={() => setBox(undefined)}
+      />
+    );
+  }
+
+  if (labels.length) {
+    return (
+      <TakePhoto
+        key={labels.length}
+        title="Photograph another label"
+        hint={`${labels.length} of up to ${MAX_LABELS} taken for this box.`}
+        check="Is the text sharp?"
+        onDone={(label) => start([...labels, label])}
+        onAnother={
+          labels.length + 1 < MAX_LABELS ? (label) => setLabels([...labels, label]) : undefined
         }
-        under={
-          <Button variant="plain" onClick={() => setDuplicate(undefined)}>
-            Cancel
-          </Button>
-        }
-      >
-        <div className="px-8 md:px-0">
-          {duplicate.items.map((existing) => (
-            <ItemRow key={existing.id} item={existing} />
-          ))}
-        </div>
-      </Step>
+        onSkip={() => start(labels)}
+        skip="No more labels"
+      />
     );
   }
 
   return (
     <>
       <UnnamedBox />
-      <BarcodeInput
-        mode={mode}
-        condition={condition}
-        busy={scanning.busy}
-        problem={problem}
-        savedTitle={lastBox && SAVED_TITLES[lastBox.state]}
-        lastCode={lastCode}
-        onModeChange={changeMode}
-        onConditionChange={setCondition}
-        onCode={scan}
-      />
+      <TakePhoto
+        key="label"
+        title="Photograph the label"
+        hint={`${last ? LAST_BOX[last.state] : ""} Get the name or part number close and sharp.`.trim()}
+        check="Is the text sharp?"
+        onDone={(label) => start([label])}
+        onAnother={(label) => setLabels([label])}
+      >
+        <NameForm
+          label="Or type the product name"
+          button="Next"
+          onSubmit={(product_name) => setBox(startBox({ product_name }))}
+        />
+      </TakePhoto>
     </>
   );
 }

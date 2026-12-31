@@ -2,25 +2,26 @@
 
 import { useParams } from "next/navigation";
 import { ArchiveButton, ItemDock } from "@/components/item-dock";
-import { ItemForm, OwnPrice, useItemDraft } from "@/components/item-form";
+import { ItemDetails } from "@/components/item-details";
+import { ItemForm, useItemDraft } from "@/components/item-form";
 import { ItemPhotos } from "@/components/item-photos";
 import { ItemResearch } from "@/components/item-research";
 import { ProductName } from "@/components/product-name";
-import { BigNumber, Content, ErrorText, Loading, StatusText } from "@/components/ui";
+import { BigNumber, Content, ErrorText, Loading } from "@/components/ui";
 import { useApi } from "@/lib/hooks";
-import { canNameProduct, isEditable, itemName, money, priceLabel, STATUS_LABELS } from "@/lib/items";
+import { canNameProduct, isEditable, itemName, money, priceLabel, statusText } from "@/lib/items";
 import type { Item, ItemProps } from "@/lib/types";
 
 function ItemDetail({ item, error, onChange }: ItemProps & { error?: string }) {
   const draft = useItemDraft({ item, onChange });
   return (
     <>
-      <Content className="lg:grid-cols-2 lg:grid-rows-[auto_auto_auto_1fr] lg:gap-x-16">
+      <Content className="lg:grid-cols-2 lg:grid-rows-[auto_auto_1fr] lg:gap-x-16">
         <header className="lg:col-span-2">
           <ErrorText>{error}</ErrorText>
           <h1 className="wrap-anywhere">{itemName(item)}</h1>
           <p className="text-soft wrap-anywhere">
-            {STATUS_LABELS[item.status]} · {item.upc} ·{" "}
+            {statusText(item)} ·{" "}
             <span className="whitespace-nowrap">{item.sku}</span>
           </p>
           {canNameProduct(item) && <ProductName item={item} onChange={onChange} />}
@@ -32,15 +33,13 @@ function ItemDetail({ item, error, onChange }: ItemProps & { error?: string }) {
             <p className="pt-4 text-2xl font-light text-soft">{priceLabel(item)}</p>
           )}
           {item.payout && <p>You’d make about {money(item.payout)} before shipping</p>}
-          <StatusText>{draft.changed && "Not saved yet."}</StatusText>
-          <div className="max-w-sm pt-6">
-            <OwnPrice item={item} draft={draft} />
-          </div>
         </header>
         <ItemPhotos item={item} onChange={onChange} />
-        <ItemForm item={item} draft={draft} />
-        <ItemResearch item={item} onChange={onChange} />
-        {isEditable(item) && <ArchiveButton item={item} onChange={onChange} />}
+        {draft.editing ? <ItemForm draft={draft} /> : <ItemDetails item={item} />}
+        <div className="grid content-start gap-8">
+          <ItemResearch item={item} />
+          {isEditable(item) && <ArchiveButton item={item} onChange={onChange} />}
+        </div>
       </Content>
       <ItemDock item={item} draft={draft} onChange={onChange} />
     </>

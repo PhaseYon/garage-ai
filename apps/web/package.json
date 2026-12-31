@@ -16,8 +16,7 @@
     "@clerk/nextjs": "^7.15.3",
     "next": "^16.5.3",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "zxing-wasm": "^3.1.9"
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",

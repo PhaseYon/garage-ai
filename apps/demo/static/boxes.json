@@ -1,41 +1,48 @@
 [
   {
-    "upc": "027242919112",
+    "id": "sony",
     "title": "Sony WH-1000XM4 Wireless Headphones Black",
     "note": "Normal: gets a price and a category",
+    "color": "#1f77b4",
     "category": "Consumer Electronics > Portable Audio & Headphones > Headphones",
     "prices": [189, 205, 215, 199, 210, 195, 219, 205, 185, 208, 202]
   },
   {
-    "upc": "673419340113",
+    "id": "lego",
     "title": "LEGO Star Wars Millennium Falcon 75257",
-    "note": "Normal: gets a price and a category",
+    "note": "The label says used",
+    "color": "#d62728",
     "category": "Toys & Hobbies > Building Toys > LEGO (R) Building Toys > LEGO (R) Complete Sets & Packs",
-    "prices": [139, 150, 162]
+    "prices": [139, 150, 162],
+    "condition": "used"
   },
   {
-    "upc": "883049440118",
+    "id": "kitchenaid",
     "title": "KitchenAid 5-Speed Hand Mixer Red",
     "note": "You need to pick a category",
+    "color": "#2ca02c",
     "prices": [42, 48, 55]
   },
   {
-    "upc": "036000291117",
+    "id": "radio",
     "title": "Vintage Radio",
     "note": "Asks for the product, then low confidence",
+    "color": "#7f7f7f",
     "prices": [35],
     "unknown": true
   },
   {
-    "upc": "045496590116",
+    "id": "nintendo",
     "title": "Nintendo Switch Pro Controller",
     "note": "You need to pick a category",
+    "color": "#9467bd",
     "prices": [52, 58, 61]
   },
   {
-    "upc": "190199246119",
+    "id": "gadget",
     "title": "Obscure Gadget",
-    "note": "Pricing fails: retry with a hint",
+    "note": "Pricing fails: type the price yourself",
+    "color": "#ff9f0e",
     "prices": [30, 33, 36],
     "fails": true
   }

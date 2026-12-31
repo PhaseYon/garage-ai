@@ -3,18 +3,20 @@
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
-import { isEditable } from "@/lib/items";
 import type { Item, ItemProps } from "@/lib/types";
 import { CategoryField } from "./category-field";
 import { ConditionOptions } from "./condition-options";
 import { Field, Form, inputClass } from "./ui";
 
 const TITLE_LIMIT = 80;
+const DETAIL_LIMIT = 65;
 
 const FIELDS = [
   "title",
   "description",
   "category_id",
+  "brand",
+  "item_type",
   "condition",
   "market_price",
   "discount_percent",
@@ -27,8 +29,9 @@ type Draft = Partial<Record<FieldName, string>>;
 export type ItemDraft = ReturnType<typeof useItemDraft>;
 
 export function useItemDraft({ item, onChange }: ItemProps) {
+  const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Draft>({});
-  const { busy, error, run } = useAction();
+  const { busy, error, run, clearError } = useAction();
 
   const saved = (name: FieldName) => String(item[name] ?? "");
   const value = (name: FieldName) => draft[name] ?? saved(name);
@@ -42,22 +45,18 @@ export function useItemDraft({ item, onChange }: ItemProps) {
 
   const changed = FIELDS.filter((name) => value(name) !== saved(name));
 
+  const stop = () => {
+    setEditing(false);
+    setDraft({});
+    clearError();
+  };
+
   const save = async () => {
     if (changed.length) {
       const changes = Object.fromEntries(changed.map((name) => [name, value(name).trim() || null]));
       onChange(await api<Item>(`/items/${item.id}`, "PATCH", changes));
     }
-    setDraft((current) =>
-      Object.fromEntries(
-        Object.entries(current).filter(([name, text]) => text !== draft[name as FieldName]),
-      ),
-    );
-  };
-
-  const approve = async () => {
-    await save();
-    const [approved] = await api<Item[]>("/items/approve", "POST", { ids: [item.id] });
-    if (approved) onChange(approved);
+    stop();
   };
 
   return {
@@ -66,33 +65,21 @@ export function useItemDraft({ item, onChange }: ItemProps) {
     value,
     set,
     control,
-    changed: changed.length > 0,
+    editing,
+    edit: () => setEditing(true),
+    cancel: stop,
     save: () => run(save),
-    approve: () => run(approve),
   };
 }
 
-export function OwnPrice({ item, draft }: { item: Item; draft: ItemDraft }) {
-  return (
-    <Field
-      label="Your own price ($)"
-      hint={isEditable(item) && "Optional. Type a price here to set it yourself."}
-    >
-      <input
-        form="item"
-        inputMode="decimal"
-        disabled={!isEditable(item)}
-        {...draft.control("final_price")}
-      />
-    </Field>
-  );
-}
-
-export function ItemForm({ item, draft }: { item: Item; draft: ItemDraft }) {
+export function ItemForm({ draft }: { draft: ItemDraft }) {
   const { control, value, set } = draft;
   return (
-    <Form id="item" className="lg:col-start-2 lg:row-span-3" onSubmit={draft.save}>
-      <fieldset disabled={!isEditable(item)} className="grid min-w-0 grid-cols-1 gap-8">
+    <Form id="item" className="lg:col-start-2 lg:row-span-2" onSubmit={draft.save}>
+      <fieldset disabled={draft.busy} className="grid min-w-0 grid-cols-1 gap-8">
+        <Field label="Your own price ($)" hint="Optional. Overrides the two below.">
+          <input inputMode="decimal" {...control("final_price")} />
+        </Field>
         <div className="grid grid-cols-2 gap-6">
           <Field label="Market price ($)">
             <input inputMode="decimal" {...control("market_price")} />
@@ -108,13 +95,15 @@ export function ItemForm({ item, draft }: { item: Item; draft: ItemDraft }) {
           <textarea rows={6} {...control("description")} />
         </Field>
         <CategoryField value={value("category_id")} onChange={(id) => set("category_id", id)} />
-        <Field
-          label="Condition"
-          hint={
-            ["open_box", "for_parts"].includes(value("condition")) &&
-            "eBay's file only takes New or Used, so set this one in eBay Drafts."
-          }
-        >
+        <div className="grid grid-cols-2 gap-6">
+          <Field label="Brand">
+            <input maxLength={DETAIL_LIMIT} {...control("brand")} />
+          </Field>
+          <Field label="Type">
+            <input maxLength={DETAIL_LIMIT} {...control("item_type")} />
+          </Field>
+        </div>
+        <Field label="Condition">
           <select {...control("condition")}>
             <ConditionOptions />
           </select>

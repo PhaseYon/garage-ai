@@ -2,8 +2,7 @@ import type { Item, ResearchState, Status } from "./types";
 
 export const STATUS_LABELS = {
   scanned: "Needs details",
-  awaiting_approval: "To approve",
-  approved: "Approved",
+  ready: "Ready to export",
   exported: "Exported",
   listed: "Listed",
   sold: "Sold",
@@ -20,8 +19,8 @@ export const CONDITION_LABELS = {
   for_parts: "For parts",
 };
 
-const DRAFTS: Status[] = ["scanned", "awaiting_approval"];
-const APPROVABLE: Status[] = ["awaiting_approval", "failed", "ended"];
+const DRAFTS: Status[] = ["scanned", "ready"];
+const EDITABLE: Status[] = [...DRAFTS, "failed", "ended"];
 
 export const NEXT_STATUSES: Partial<Record<Status, [Status, string][]>> = {
   exported: [
@@ -33,30 +32,32 @@ export const NEXT_STATUSES: Partial<Record<Status, [Status, string][]>> = {
     ["ended", "Listing ended"],
   ],
   sold: [["shipped", "Mark as shipped"]],
+  failed: [["ready", "Export it again"]],
+  ended: [["ready", "List it again"]],
 };
 
 const isDraft = ({ status }: Item) => DRAFTS.includes(status);
 
-export const isApprovable = ({ status }: Item) => APPROVABLE.includes(status);
+export const isReady = ({ status }: Item) => status === "ready";
 
-export const isEditable = (item: Item) =>
-  isDraft(item) || isApprovable(item) || item.status === "approved";
+export const isEditable = ({ status }: Item) => EDITABLE.includes(status);
 
-export const missingForApproval = (item: Item) =>
+const missingText = (item: Item) =>
   new Intl.ListFormat("en").format(
     [
       !item.title && "a title",
       !item.category_id && "a category",
-      !item.price && "a price",
+      !item.brand && "a brand",
+      !item.item_type && "a type",
+      !item.photos.length && "a photo",
     ].filter((missing) => missing !== false),
   );
 
-export const isBatchApprovable = (item: Item) =>
-  item.status === "awaiting_approval" && !missingForApproval(item);
+export const researchFailed = (item: Item) =>
+  item.status === "scanned" && item.research_state === "failed";
 
-export const researchFailed = (item: Item) => isDraft(item) && item.research_state === "failed";
-
-export const needsName = (item: Item) => isDraft(item) && item.research_state === "needs_name";
+export const needsName = (item: Item) =>
+  item.status === "scanned" && item.research_state === "needs_name";
 
 const RESEARCH_NOTES: Partial<Record<ResearchState, string>> = {
   waiting: "Waiting for research",
@@ -76,7 +77,8 @@ const isPaused = (item: Item) =>
 
 export const canNameProduct = (item: Item) =>
   isDraft(item) &&
-  (needsName(item) || (isPaused(item) && !item.product_name));
+  !item.product_name &&
+  (needsName(item) || isPaused(item) || researchFailed(item));
 
 export function researchNote(item: Item): string | undefined {
   if (!isDraft(item)) return undefined;
@@ -92,11 +94,10 @@ export const isResearching = (item: Item) =>
   (item.research_state === "running" || item.research_state === "waiting");
 
 export function statusText(item: Item): string {
-  const missing = item.status === "awaiting_approval" && missingForApproval(item);
+  const missing = item.status === "scanned" && item.price && missingText(item);
   const note = researchNote(item)?.split(": ")[0];
   return [
-    !(note && item.status === "scanned") && STATUS_LABELS[item.status],
-    missing && `Needs ${missing}`,
+    missing ? `Needs ${missing}` : !(note && item.status === "scanned") && STATUS_LABELS[item.status],
     note,
   ]
     .filter(Boolean)
@@ -123,10 +124,9 @@ export const ALL = {
 
 export const FILTERS = [
   ALL,
-  byStatus("awaiting_approval"),
+  byStatus("ready"),
   { key: "research_failed", label: "Research failed", matches: researchFailed },
   { key: "needs_name", label: "Needs a product name", matches: needsName },
-  byStatus("approved", "Ready to export"),
   byStatus("sold", "To ship"),
   { key: "researching", label: "Researching", matches: isResearching },
   {
@@ -159,16 +159,6 @@ export const SORTS = [
   { key: "lowest", label: "Lowest price", compare: byPrice(1) },
 ];
 
-const AGO = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
-
-export function timeAgo(date: string): string {
-  const minutes = Math.floor((Date.now() - Date.parse(date)) / 60_000);
-  if (minutes < 1) return "Just now";
-  if (minutes < 60) return AGO.format(-minutes, "minute");
-  if (minutes < 24 * 60) return AGO.format(-Math.floor(minutes / 60), "hour");
-  return AGO.format(-Math.floor(minutes / (24 * 60)), "day");
-}
-
 export const isSold = ({ status }: Item) => status === "sold" || status === "shipped";
 
 export const isUnsold = (item: Item) => !isSold(item) && item.status !== "archived";
@@ -178,7 +168,7 @@ export function payoutTotal(items: Item[]): string {
   return `$${Math.round(cents / 100).toLocaleString("en-US")}`;
 }
 
-export const itemName = (item: Item) => item.title ?? item.product_name ?? item.upc;
+export const itemName = (item: Item) => item.title ?? item.product_name ?? "New box";
 
 export const money = (amount: string) =>
   `${amount.startsWith("-") ? "-" : ""}$${amount.replace("-", "").replace(/\.00$/, "")}`;

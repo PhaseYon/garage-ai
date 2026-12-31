@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 from collections.abc import Callable
 from typing import Any
@@ -15,7 +16,9 @@ from garage_ebay.services.claude import ResearchError
 from garage_ebay.services.sites import SiteBusyError
 from garage_ebay.tracing import provider
 
-PRICE = json.dumps({"reasoning": "Three recent sales.", "price": 189.5, "web_listings": []})
+PRICE = json.dumps(
+    {"reasoning": "Recent sales.", "price": 189.5, "confident": True, "web_listings": []}
+)
 Reply = Callable[..., list[dict[str, Any]]]
 
 
@@ -31,7 +34,7 @@ def anthropic_reply(monkeypatch: pytest.MonkeyPatch) -> Reply:
             "id": "msg_1",
             "type": "message",
             "role": "assistant",
-            "model": claude.SONNET,
+            "model": claude.HAIKU,
             "content": [{"type": "text", "text": text} for text in texts],
             "stop_reason": stop_reason,
             "stop_sequence": None,
@@ -68,7 +71,7 @@ def decide(*comparables: Comparable) -> claude.PriceDecision:
     return asyncio.run(claude.decide_price({"product": "Sony"}, comparables, 12))
 
 
-def test_sonnet_prices_from_good_listings(anthropic_reply: Reply) -> None:
+def test_haiku_prices_from_good_listings(anthropic_reply: Reply) -> None:
     requests = anthropic_reply("Let me check.", PRICE)
 
     decision = decide(sale("180"), sale("5", used=False), sale("210", sold_on=None))
@@ -76,31 +79,30 @@ def test_sonnet_prices_from_good_listings(anthropic_reply: Reply) -> None:
     assert decision.price == 189.5
     request = requests[0]
     facts = json.loads(request["messages"][0]["content"])
-    assert request["model"] == claude.SONNET
-    assert request["fallbacks"] == "default"
+    assert request["model"] == claude.HAIKU
+    assert "fallbacks" not in request
     assert [row["total_price"] for row in facts["sales"]] == ["180.00"]
     assert [row["total_price"] for row in facts["for_sale_now"]] == ["210.00"]
 
 
-@pytest.mark.parametrize(
-    ("comparables", "can_search"),
-    [
-        ([], True),
-        ([sale("180"), sale("190")], True),
-        ([sale("180"), sale("190"), sale("5", used=False)], True),
-        ([sale("180"), sale("190"), sale("210", sold_on=None)], True),
-        ([sale("180"), sale("190"), sale("200")], False),
-    ],
-)
-def test_sonnet_can_search_only_with_too_few_good_sales(
-    anthropic_reply: Reply, comparables: list[Comparable], can_search: bool
-) -> None:
+def test_live_listings_are_left_out_when_nobody_checked(anthropic_reply: Reply) -> None:
     requests = anthropic_reply(PRICE)
 
-    decide(*comparables)
+    asyncio.run(claude.decide_price({"product": "Sony"}, [sale("180")], None))
+
+    facts = json.loads(requests[0]["messages"][0]["content"])
+    assert facts.keys() == {"today", "item", "sales"}
+    assert facts["sales"][0].keys() == {"title", "total_price", "sold_on"}
+
+
+@pytest.mark.parametrize("search_web", [True, False])
+def test_haiku_can_search_only_when_told(anthropic_reply: Reply, search_web: bool) -> None:
+    requests = anthropic_reply(PRICE)
+
+    asyncio.run(claude.decide_price({}, [sale("180")], None, search_web=search_web))
 
     tools = requests[0].get("tools", [])
-    assert [tool["max_uses"] for tool in tools] == ([3] if can_search else [])
+    assert [tool["max_uses"] for tool in tools] == ([3] if search_web else [])
 
 
 def test_a_trace_records_the_answer_and_its_cost(anthropic_reply: Reply) -> None:
@@ -115,7 +117,7 @@ def test_a_trace_records_the_answer_and_its_cost(anthropic_reply: Reply) -> None
     assert span.name == "claude PriceDecision"
     assert "189.5" in str(span.attributes["answer"])
     assert (span.attributes["input_tokens"], span.attributes["output_tokens"]) == (1, 1)
-    assert span.attributes["token_dollars"] == pytest.approx(0.000012)
+    assert span.attributes["token_dollars"] == pytest.approx(0.0000006)
 
 
 def test_haiku_writes_the_listing_from_text(anthropic_reply: Reply) -> None:
@@ -125,6 +127,8 @@ def test_haiku_writes_the_listing_from_text(anthropic_reply: Reply) -> None:
         "title": "",
         "paragraphs": [],
         "category_path": None,
+        "brand": None,
+        "item_type": None,
     }
     requests = anthropic_reply(json.dumps(listing))
 
@@ -134,6 +138,20 @@ def test_haiku_writes_the_listing_from_text(anthropic_reply: Reply) -> None:
     assert request["model"] == claude.HAIKU
     assert "fallbacks" not in request
     assert json.loads(request["messages"][0]["content"]) == {"condition": "new"}
+
+
+def test_haiku_reads_every_label_photo_at_once(anthropic_reply: Reply) -> None:
+    requests = anthropic_reply(json.dumps({"product": "HP 653957-001", "condition": "new"}))
+
+    label = asyncio.run(claude.read_label([b"photo", b"side"]))
+
+    request = requests[0]
+    images = request["messages"][0]["content"]
+    assert label.product == "HP 653957-001"
+    assert request["model"] == claude.HAIKU
+    assert request["tools"] == [claude.WEB_SEARCH]
+    photos = [base64.b64decode(image["source"]["data"]) for image in images]
+    assert photos == [b"photo", b"side"]
 
 
 def test_bad_matches_change_no_prices(anthropic_reply: Reply) -> None:

@@ -1,5 +1,5 @@
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -11,13 +11,15 @@ from sqlalchemy import Connection, Engine, text
 from sqlalchemy.orm import Session
 
 from garage_ebay.config import get_settings
-from garage_ebay.models import Item, ItemStatus, PriceRun, ResearchState
+from garage_ebay.db import in_session
+from garage_ebay.models import Condition, Item, ItemStatus, Photo, ResearchState
 from garage_ebay.services import claude, queue, research
 from garage_ebay.services.claude import ResearchError
+from garage_ebay.services.photos import label_path, save_file
 from garage_ebay.services.research import NO_PRICE
-from tests.conftest import FakeSites
+from garage_ebay.services.sites import SiteBusyError
+from tests.conftest import FakeSites, jpeg
 
-LOOKUP = "/prod/trial/lookup"
 RECENT = "/v1/scrape"
 OLDER = "/v1/sold"
 LIVE = "/v1/active"
@@ -34,6 +36,9 @@ def connection(engine: Engine) -> Iterator[Connection]:
 
 class FakeClaude:
     def __init__(self) -> None:
+        self.label = claude.Label(product="Sony WH-1000XM4", condition=Condition.NEW)
+        self.photos: list[Sequence[bytes]] = []
+        self.busy: list[SiteBusyError] = []
         self.facts: list[dict[str, Any]] = []
         self.listing = claude.Listing(
             product="Sony WH-1000XM4",
@@ -41,10 +46,14 @@ class FakeClaude:
             title="Sony WH-1000XM4 Wireless Headphones " + "Black " * 20,
             paragraphs=["Boxed <headphones>.", "Black."],
             category_path="Consumer Electronics > Portable Audio & Headphones > Headphones",
+            brand="Sony",
+            item_type="Headphones",
         )
         self.bad_rows: list[int] = []
+        self.unsure = 0
+        self.searches: list[bool] = []
         self.price: claude.PriceDecision | Exception = claude.PriceDecision(
-            reasoning="Three recent sales.", price=200, web_listings=[]
+            reasoning="Three recent sales.", price=200, confident=True, web_listings=[]
         )
 
     async def ask(
@@ -53,9 +62,14 @@ class FakeClaude:
         answer: type[BaseModel],
         __: str,
         facts: dict[str, Any],
-        *___: Any,
-        **____: Any,
+        photos: Sequence[bytes] = (),
+        **options: Any,
     ) -> BaseModel:
+        if self.busy:
+            raise self.busy.pop()
+        if photos:
+            self.photos.append(photos)
+            return self.label
         self.facts.append(facts)
         if answer is claude.Listing:
             return self.listing
@@ -64,15 +78,24 @@ class FakeClaude:
             return claude.BadMatches(bad_matches=bad)
         if isinstance(self.price, Exception):
             raise self.price
-        return self.price
+        self.searches.append("tools" in options)
+        unsure = len(self.searches) <= self.unsure
+        return self.price.model_copy(update={"confident": False} if unsure else {})
 
 
 @pytest.fixture
-def fake(monkeypatch: pytest.MonkeyPatch, sites: FakeSites) -> FakeClaude:
-    sites.replies[LOOKUP] = [httpx.Response(200, json={"items": [{"title": "Sony WH-1000XM4"}]})]
+def fake(monkeypatch: pytest.MonkeyPatch) -> FakeClaude:
     fake = FakeClaude()
     monkeypatch.setattr(claude, "ask", fake.ask)
     return fake
+
+
+@pytest.fixture
+def item(session: Session, item: Item) -> Item:
+    save_file(label_path(item.id, 0), jpeg())
+    item.photos.append(Photo())
+    session.commit()
+    return item
 
 
 def recent(*prices: int, days_ago: int = 5) -> httpx.Response:
@@ -129,12 +152,14 @@ def finished(client: TestClient, session: Session, item: Item) -> dict[str, Any]
     raise AssertionError(f"Still {body['research_state']}")
 
 
-def start(client: TestClient, item: Item) -> None:
-    assert client.post(f"/items/{item.id}/research", json={}).status_code == 202
+def start(session: Session, item: Item) -> None:
+    item.research_state = ResearchState.WAITING
+    item.research_at = datetime.now(UTC)
+    session.commit()
 
 
 def research_box(client: TestClient, session: Session, item: Item) -> dict[str, Any]:
-    start(client, item)
+    start(session, item)
     return finished(client, session, item)
 
 
@@ -142,15 +167,32 @@ def test_scanning_alone_prices_the_box(
     client: TestClient, session: Session, sites: FakeSites, fake: FakeClaude
 ) -> None:
     sites.replies[RECENT] = [recent(180, 190, 200)]
+    fake.label.condition = Condition.USED
 
-    scan = {"upc": "012345678905", "condition": "used"}
-    item = session.get_one(Item, client.post("/items/scan", json=scan).json()["id"])
+    item = session.get_one(
+        Item, client.post("/items/scan", files=[("label", jpeg())] * 2).json()["id"]
+    )
     body = finished(client, session, item)
 
-    assert (body["research_state"], body["status"]) == ("ready", "awaiting_approval")
-    assert fake.facts[0]["condition"] == "used"
-    assert sites.paths == [LOOKUP, RECENT]
+    assert (body["research_state"], body["status"]) == ("ready", "scanned")
+    assert body["condition"] == "used"
+    assert fake.facts[0] == {"product_name": "Sony WH-1000XM4", "condition": "used"}
+    assert [len(photos) for photos in fake.photos] == [2]
+    assert sites.paths == [RECENT]
     assert body["photos"] == []
+
+
+def test_a_typed_name_prices_the_box_without_a_label(
+    client: TestClient, session: Session, sites: FakeSites, fake: FakeClaude
+) -> None:
+    sites.replies[RECENT] = [recent(180, 190, 200)]
+    scanned = client.post("/items/scan", data={"product_name": " HP 653957-001 "}).json()
+
+    body = finished(client, session, session.get_one(Item, scanned["id"]))
+
+    assert (body["research_state"], body["status"]) == ("ready", "scanned")
+    assert fake.facts[0] == {"product_name": "HP 653957-001", "condition": "new"}
+    assert fake.photos == []
 
 
 def test_enough_recent_sales_skip_the_second_site(
@@ -162,15 +204,16 @@ def test_enough_recent_sales_skip_the_second_site(
     body = research_box(client, session, item)
 
     assert body["research_state"] == "ready"
-    assert body["status"] == "awaiting_approval"
+    assert body["status"] == "ready"
     assert (body["market_price"], body["price"]) == ("200.00", "160.00")
     assert body["description"] == "Boxed <headphones>.\n\nBlack."
     assert body["category_id"] == "112529"
+    assert (body["brand"], body["item_type"]) == ("Sony", "Headphones")
     assert len(body["title"]) <= 80
     run = body["price_runs"][0]
     assert run["reasoning"] == "Three recent sales."
     assert [c["used"] for c in run["comparables"]] == [True, True, True, False]
-    assert sites.paths == [LOOKUP, RECENT]
+    assert sites.paths == [RECENT]
 
 
 @pytest.mark.parametrize("sales", [recent(180, 190), recent(180, 190, 200, days_ago=80)])
@@ -194,6 +237,35 @@ def test_thin_sales_add_older_sales_and_live_listings(
     assert "150.00" in prices
 
 
+@pytest.mark.parametrize(
+    ("unsure", "paths", "searches", "state"),
+    [
+        (0, [RECENT], [False], "ready"),
+        (1, [RECENT, OLDER, LIVE], [False, False], "ready"),
+        (2, [RECENT, OLDER, LIVE], [False, False, True], "ready"),
+        (3, [RECENT, OLDER, LIVE], [False, False, True], "low_confidence"),
+    ],
+)
+def test_an_unsure_price_moves_on_to_the_next_source(
+    client: TestClient,
+    session: Session,
+    item: Item,
+    sites: FakeSites,
+    fake: FakeClaude,
+    unsure: int,
+    paths: list[str],
+    searches: list[bool],
+    state: str,
+) -> None:
+    sites.replies |= {RECENT: [recent(20, 90, 300)], OLDER: [older(150)], LIVE: [live(250)]}
+    fake.unsure = unsure
+
+    body = research_box(client, session, item)
+
+    assert (sorted(sites.paths), fake.searches) == (sorted(paths), searches)
+    assert (body["research_state"], body["market_price"]) == (state, "200.00")
+
+
 def test_web_search_alone_is_low_confidence(
     client: TestClient,
     session: Session,
@@ -205,19 +277,23 @@ def test_web_search_alone_is_low_confidence(
     monkeypatch.setattr(get_settings(), "soldcomps_api_key", None)
     monkeypatch.setattr(get_settings(), "compsapi_api_key", None)
     found = claude.WebListing(title="Sony", url="https://shop.com/1", source="Shop", total_price=99)
-    fake.price = claude.PriceDecision(reasoning="One shop.", price=99, web_listings=[found])
+    fake.price = claude.PriceDecision(
+        reasoning="One shop.", price=99, confident=True, web_listings=[found]
+    )
 
     body = research_box(client, session, item)
 
     assert (body["research_state"], body["market_price"]) == ("low_confidence", "99.00")
     assert [c["source"] for c in body["price_runs"][0]["comparables"]] == ["Shop"]
-    assert sites.paths == [LOOKUP]
+    assert (sites.paths, fake.searches) == ([], [True])
 
 
 def test_no_price_fails_and_keeps_the_reasoning(
     client: TestClient, session: Session, item: Item, fake: FakeClaude
 ) -> None:
-    fake.price = claude.PriceDecision(reasoning="Nothing similar.", price=None, web_listings=[])
+    fake.price = claude.PriceDecision(
+        reasoning="Nothing similar.", price=None, confident=False, web_listings=[]
+    )
 
     body = research_box(client, session, item)
 
@@ -240,7 +316,7 @@ def test_the_listing_is_kept_when_pricing_fails(
 def test_an_unnamed_box_asks_and_then_uses_the_answer(
     client: TestClient, session: Session, item: Item, sites: FakeSites, fake: FakeClaude
 ) -> None:
-    sites.replies[LOOKUP] = [httpx.Response(200, json={"items": []})]
+    fake.label.product = None
 
     body = research_box(client, session, item)
 
@@ -248,26 +324,24 @@ def test_an_unnamed_box_asks_and_then_uses_the_answer(
     assert fake.facts == []
 
     sites.replies[RECENT] = [recent(180, 190, 200)]
-    answer = {"product_name": "Sony XM4", "hint": "Black"}
+    answer = {"product_name": "Sony XM4"}
     assert client.post(f"/items/{item.id}/research", json=answer).status_code == 202
     body = finished(client, session, item)
 
     assert body["research_state"] == "ready"
-    assert body["price_runs"][0]["hint"] == "Black"
     assert fake.facts[0] == {
         "product_name": "Sony XM4",
         "condition": "new",
-        "owner_hint": "Black",
     }
-    assert sites.paths == [LOOKUP, RECENT]
+    assert sites.paths == [RECENT]
 
 
 def test_a_busy_site_puts_the_box_back(
     client: TestClient, session: Session, item: Item, sites: FakeSites, fake: FakeClaude
 ) -> None:
-    sites.replies[LOOKUP] = [httpx.Response(429, headers={"Retry-After": "3600"})]
+    sites.replies[RECENT] = [httpx.Response(429, headers={"Retry-After": "3600"})]
 
-    start(client, item)
+    start(session, item)
     deadline = time.monotonic() + 5
     while not sites.requests or current(client, session, item)["research_state"] != "waiting":
         assert time.monotonic() < deadline
@@ -275,18 +349,29 @@ def test_a_busy_site_puts_the_box_back(
 
     body = current(client, session, item)
     assert datetime.fromisoformat(body["research_at"]) > datetime.now(UTC) + timedelta(minutes=50)
-    assert fake.facts == []
 
 
-def test_a_site_that_stays_busy_fails_after_three_tries(
+def test_claude_that_stays_busy_fails_after_three_tries(
     client: TestClient, session: Session, item: Item, sites: FakeSites, fake: FakeClaude
 ) -> None:
-    sites.replies[LOOKUP] = [httpx.Response(429, headers={"Retry-After": "0"}) for _ in range(3)]
+    fake.busy = [SiteBusyError(datetime.now(UTC)) for _ in range(queue.MAX_TRIES)]
 
     body = research_box(client, session, item)
 
     assert (body["research_state"], body["research_error"]) == ("failed", queue.TOO_BUSY)
-    assert len(sites.requests) == queue.MAX_TRIES
+    assert (fake.busy, fake.photos, sites.requests) == ([], [], [])
+
+
+def test_a_label_is_only_read_once(
+    client: TestClient, session: Session, item: Item, sites: FakeSites, fake: FakeClaude
+) -> None:
+    sites.replies[RECENT] = [
+        httpx.Response(429, headers={"Retry-After": "0"}),
+        recent(180, 190, 200),
+    ]
+
+    assert research_box(client, session, item)["research_state"] == "ready"
+    assert len(fake.photos) == 1
 
 
 @pytest.mark.parametrize("busy", [OLDER, LIVE])
@@ -304,33 +389,16 @@ def test_a_busy_second_site_keeps_the_finished_work(
     body = research_box(client, session, item)
 
     assert body["research_state"] == "ready"
-    assert sorted(sites.paths) == sorted([LOOKUP, RECENT, OLDER, LIVE, busy])
+    assert sorted(sites.paths) == sorted([RECENT, OLDER, LIVE, busy])
     assert len([facts for facts in fake.facts if "product_name" in facts]) == 1
     assert sum(len(facts.get("listings", [])) for facts in fake.facts) == 4
-
-
-def test_a_failed_price_is_retried_without_new_lookups_unless_the_hint_changes(
-    client: TestClient, session: Session, item: Item, sites: FakeSites, fake: FakeClaude
-) -> None:
-    sites.replies[RECENT] = [recent(180, 190, 200), recent(180, 190, 200)]
-    price, fake.price = fake.price, ResearchError("Claude is down.")
-    assert research_box(client, session, item)["research_state"] == "failed"
-
-    fake.price = price
-    client.post(f"/items/{item.id}/research", json={})
-    assert finished(client, session, item)["research_state"] == "ready"
-    assert sites.paths == [LOOKUP, RECENT]
-
-    client.post(f"/items/{item.id}/research", json={"hint": "Black"})
-    assert finished(client, session, item)["research_state"] == "ready"
-    assert sites.paths == [LOOKUP, RECENT, RECENT]
 
 
 def test_the_oldest_waiting_box_goes_first(session: Session) -> None:
     now = datetime.now(UTC)
     times = {"new": now - timedelta(1), "old": now - timedelta(2), "later": now + timedelta(1)}
     boxes = {
-        name: Item(upc="012345678905", research_state=ResearchState.WAITING, research_at=at)
+        name: Item(research_state=ResearchState.WAITING, research_at=at)
         for name, at in times.items()
     }
     session.add_all(boxes.values())
@@ -350,23 +418,14 @@ def test_missing_credentials(client: TestClient, session: Session, item: Item) -
     assert body["research_error"] == claude.NO_CREDENTIALS
 
 
-def test_research_is_refused_when_not_allowed(
+def test_a_priced_box_cannot_be_priced_again(
     client: TestClient, session: Session, item: Item, fake: FakeClaude
 ) -> None:
-    def refusal() -> str:
-        response = client.post(f"/items/{item.id}/research", json={})
-        assert response.status_code == 409
-        return str(response.json()["detail"])
-
     research_box(client, session, item)
-    item.research_state = ResearchState.RUNNING
-    session.commit()
-    assert "already" in refusal()
 
-    item.research_state = ResearchState.READY
-    item.price_runs += [PriceRun(comparables=[]) for _ in range(research.MAX_RUNS - 1)]
-    session.commit()
-    assert "retries" in refusal()
+    response = client.post(f"/items/{item.id}/research", json={"product_name": "Other"})
+
+    assert response.status_code == 409
 
 
 def test_owner_values_are_kept(
@@ -388,9 +447,14 @@ def test_item_exported_during_research_is_left_alone(
     fake: FakeClaude,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    item_id = item.id
+
+    def export(other: Session) -> None:
+        other.get_one(Item, item_id).status = ItemStatus.EXPORTED
+        other.commit()
+
     async def export_meanwhile(*_: object) -> claude.Listing:
-        item.status = ItemStatus.EXPORTED
-        session.commit()
+        await in_session(export)
         return fake.listing
 
     monkeypatch.setattr(research, "write_listing", export_meanwhile)

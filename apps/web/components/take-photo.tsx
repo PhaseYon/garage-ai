@@ -1,17 +1,35 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useState } from "react";
-import type { Box } from "@/lib/boxes";
+import { type ReactNode, useEffect, useState } from "react";
 import { canUseLiveCamera, takePhoto } from "@/lib/camera";
 import { useAction, useBrowserCheck, useIsPhone } from "@/lib/hooks";
-import type { Item } from "@/lib/types";
 import { LiveVideo, useLiveCamera } from "./camera";
 import { Icon } from "./icon";
 import { Step } from "./step";
 import { Button, PhotoButton } from "./ui";
 
-export function BoxPhoto({ item, onDone }: { item: Item; onDone: (box: Box) => void }) {
+interface TakePhotoProps {
+  title: string;
+  hint: string;
+  check: string;
+  onDone: (photo: File) => void;
+  onAnother?: (photo: File) => void;
+  onSkip?: () => void;
+  skip?: string;
+  children?: ReactNode;
+}
+
+export function TakePhoto({
+  title,
+  hint,
+  check,
+  onDone,
+  onAnother,
+  onSkip,
+  skip = "Skip photo",
+  children,
+}: TakePhotoProps) {
   const isPhone = useIsPhone();
   const [photo, setPhoto] = useState<{ file: File; url: string }>();
   const [cameraFailed, setCameraFailed] = useState(false);
@@ -21,7 +39,6 @@ export function BoxPhoto({ item, onDone }: { item: Item; onDone: (box: Box) => v
 
   useEffect(() => () => URL.revokeObjectURL(photo?.url ?? ""), [photo]);
 
-  const done = () => onDone({ item, photo: photo?.file });
   const pick = (file: File) => setPhoto({ file, url: URL.createObjectURL(file) });
   const photoButton = (label: string, variant: "dot" | "plain") => (
     <PhotoButton label={label} useCamera={isPhone} variant={variant} onPick={pick} />
@@ -29,8 +46,8 @@ export function BoxPhoto({ item, onDone }: { item: Item; onDone: (box: Box) => v
 
   return (
     <Step
-      title={photo ? "Looks good?" : isPhone ? "Photograph the box" : "Add a photo of the box"}
-      hint={shutter.error ?? `Barcode ${item.upc}`}
+      title={photo ? check : title}
+      hint={shutter.error ?? (photo ? undefined : hint)}
       view={
         <>
           {liveCamera ? (
@@ -39,13 +56,13 @@ export function BoxPhoto({ item, onDone }: { item: Item; onDone: (box: Box) => v
             <Icon name="box" large />
           )}
           {photo && (
-            <Image src={photo.url} alt="Photo of the box" fill unoptimized className="bg-fill object-cover md:object-contain" />
+            <Image src={photo.url} alt="Your photo" fill unoptimized className="bg-fill object-contain" />
           )}
         </>
       }
       action={
         photo ? (
-          <Button variant="dot" onClick={done}>
+          <Button variant="dot" onClick={() => onDone(photo.file)}>
             Next
           </Button>
         ) : liveCamera ? (
@@ -66,17 +83,30 @@ export function BoxPhoto({ item, onDone }: { item: Item; onDone: (box: Box) => v
       }
       under={
         !photo ? (
-          <Button variant="plain" onClick={done}>
-            Skip photo
-          </Button>
-        ) : liveCamera ? (
-          <Button variant="plain" onClick={() => setPhoto(undefined)}>
-            Retake photo
-          </Button>
+          onSkip && (
+            <Button variant="plain" onClick={onSkip}>
+              {skip}
+            </Button>
+          )
         ) : (
-          photoButton(isPhone ? "Retake photo" : "Change photo", "plain")
+          <div className="flex gap-6">
+            {liveCamera ? (
+              <Button variant="plain" onClick={() => setPhoto(undefined)}>
+                Retake photo
+              </Button>
+            ) : (
+              photoButton(isPhone ? "Retake photo" : "Change photo", "plain")
+            )}
+            {onAnother && (
+              <Button variant="plain" onClick={() => onAnother(photo.file)}>
+                Add another
+              </Button>
+            )}
+          </div>
         )
       }
-    />
+    >
+      {!photo && children}
+    </Step>
   );
 }

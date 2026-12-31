@@ -1,65 +1,57 @@
+import io
 import uuid
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from garage_ebay.models import ACTIVE_STATUSES, Item, ItemStatus, Photo
-
-UPC = "012345678905"
-OTHER_UPC = "036000291452"
-
-
-def count_items(session: Session) -> int:
-    return session.scalar(select(func.count()).select_from(Item)) or 0
+from garage_ebay.config import get_settings
+from garage_ebay.models import Item, ItemStatus, Photo
+from tests.conftest import jpeg
 
 
-def scan(client: TestClient, upc: str, *, confirm: bool = False) -> dict[str, object]:
-    response = client.post("/items/scan", json={"upc": upc, "confirm_duplicate": confirm})
+def scan(client: TestClient) -> dict[str, object]:
+    response = client.post("/items/scan", files={"label": jpeg()})
     assert response.status_code == 201, response.text
     body: dict[str, object] = response.json()
     return body
 
 
-def test_scan_saves_the_box(client: TestClient) -> None:
-    item = scan(client, f"  {UPC}\n")
+def test_scan_saves_every_label_apart_from_the_photos(client: TestClient) -> None:
+    files = [("label", jpeg(3000, 1000)), ("label", jpeg())]
+    item = client.post("/items/scan", files=files).json()
 
-    assert (item["upc"], item["status"], item["research_state"]) == (UPC, "scanned", "waiting")
+    assert (item["status"], item["research_state"], item["condition"]) == (
+        "scanned",
+        "waiting",
+        "new",
+    )
+    assert (item["label_count"], item["photos"]) == (2, [])
+    label = Image.open(io.BytesIO(client.get(f"/items/{item['id']}/labels/0").content))
+    assert label.size == (2576, 859)
+    assert client.get(f"/items/{item['id']}/labels/2").status_code == 404
     assert client.get(f"/items/{item['id']}").json() == item
 
 
-@pytest.mark.parametrize("upc", ["012345678904", "1234", "01234567890A", ""])
-def test_scan_rejects_invalid_barcode_and_saves_nothing(
-    client: TestClient, session: Session, upc: str
-) -> None:
-    assert client.post("/items/scan", json={"upc": upc}).status_code == 422
-    assert count_items(session) == 0
+def test_a_box_takes_up_to_five_labels(client: TestClient) -> None:
+    assert client.post("/items/scan", files=[("label", jpeg())] * 5).status_code == 201
+    assert client.post("/items/scan", files=[("label", jpeg())] * 6).status_code == 422
 
 
-def test_rescan_warns_until_confirmed(client: TestClient, session: Session) -> None:
-    first = scan(client, UPC)
-
-    for same in (UPC, "0" + UPC):
-        response = client.post("/items/scan", json={"upc": same})
-        assert response.status_code == 409
-        assert [i["id"] for i in response.json()["existing_items"]] == [first["id"]]
-    assert count_items(session) == 1
-
-    scan(client, UPC, confirm=True)
-    assert count_items(session) == 2
+@pytest.mark.parametrize("fields", [{}, {"product_name": "  "}, {"product_name": "x" * 201}])
+def test_a_box_needs_a_label_or_a_name(client: TestClient, fields: dict[str, str]) -> None:
+    assert client.post("/items/scan", data=fields).status_code == 422
+    assert client.get("/items").json() == []
 
 
-@pytest.mark.parametrize("status", ItemStatus)
-def test_only_active_items_count_as_duplicates(
-    client: TestClient, session: Session, status: ItemStatus
-) -> None:
-    session.add(Item(upc=UPC, status=status))
-    session.commit()
+def test_an_unreadable_label_saves_nothing(client: TestClient, session: Session) -> None:
+    files = [("label", jpeg()), ("label", b"not an image")]
 
-    response = client.post("/items/scan", json={"upc": UPC})
-
-    assert response.status_code == (409 if status in ACTIVE_STATUSES else 201)
+    assert client.post("/items/scan", files=files).status_code == 422
+    assert session.scalar(select(func.count()).select_from(Item)) == 0
+    assert not get_settings().photo_dir.exists()
 
 
 def test_get_unknown_item_is_404(client: TestClient) -> None:
@@ -67,15 +59,22 @@ def test_get_unknown_item_is_404(client: TestClient) -> None:
 
 
 def test_list_items_newest_first(client: TestClient) -> None:
-    first = scan(client, UPC)
-    second = scan(client, OTHER_UPC)
+    first = scan(client)
+    second = scan(client)
 
     assert [i["id"] for i in client.get("/items").json()] == [second["id"], first["id"]]
 
 
 def ready_item(session: Session, **fields: object) -> Item:
-    values = {"title": "Sony headphones", "category_id": "112529", "market_price": 62, **fields}
-    item = Item(upc=UPC, status=ItemStatus.AWAITING_APPROVAL, photos=[Photo()], **values)
+    values = {
+        "title": "Sony headphones",
+        "category_id": "112529",
+        "brand": "Sony",
+        "item_type": "Headphones",
+        "market_price": 62,
+        **fields,
+    }
+    item = Item(status=ItemStatus.READY, photos=[Photo()], **values)
     session.add(item)
     session.commit()
     return item
@@ -95,26 +94,33 @@ def test_price_follows_default_then_item_discount(client: TestClient, session: S
     assert client.patch(url, json={"discount_percent": None}).json()["price"] == "43.40"
 
 
-def test_approval_freezes_price_and_editing_undoes_it(client: TestClient, session: Session) -> None:
-    item = ready_item(session)
+def test_a_box_is_ready_once_it_has_everything(client: TestClient, session: Session) -> None:
+    url = f"/items/{ready_item(session).id}"
 
-    approved = client.post("/items/approve", json={"ids": [str(item.id)]}).json()[0]
-    client.put("/preferences", json={"discount_percent": 90})
+    for detail in ("title", "category_id", "brand", "item_type"):
+        kept = client.get(url).json()[detail]
+        assert client.patch(url, json={detail: None}).json()["status"] == "scanned"
+        assert client.patch(url, json={detail: kept}).json()["status"] == "ready"
+    photo = client.get(url).json()["photos"][0]["id"]
+    assert client.delete(f"/photos/{photo}").json()["status"] == "scanned"
+    added = client.post(f"{url}/photos", files={"file": jpeg()}).json()
+    assert added["status"] == "ready"
+    assert client.patch(url, json={"category_id": None}).json()["status"] == "scanned"
+    ready = client.patch(url, json={"category_id": "112529"}).json()
 
-    assert approved["status"] == "approved"
-    assert client.get(f"/items/{item.id}").json()["price"] == "49.60"
-    edited = client.patch(f"/items/{item.id}", json={"title": "New title"}).json()
-    assert edited["status"] == "awaiting_approval"
+    assert ready["status"] == "ready"
+    assert ready["category"].endswith("> Headphones")
 
 
-def test_approval_is_all_or_nothing(client: TestClient, session: Session) -> None:
-    good, bad = ready_item(session), ready_item(session, category_id=None)
+def test_a_rejected_box_needs_everything_to_go_again(client: TestClient, session: Session) -> None:
+    item = ready_item(session, category_id=None)
+    item.status = ItemStatus.FAILED
+    session.commit()
+    url = f"/items/{item.id}"
 
-    response = client.post("/items/approve", json={"ids": [str(good.id), str(bad.id)]})
-    session.rollback()
-
-    assert response.status_code == 409
-    assert client.get(f"/items/{good.id}").json()["status"] == "awaiting_approval"
+    assert client.post(f"{url}/status", json={"status": "ready"}).status_code == 409
+    client.patch(url, json={"category_id": "112529"})
+    assert client.post(f"{url}/status", json={"status": "ready"}).json()["status"] == "ready"
 
 
 @pytest.mark.parametrize(
@@ -126,7 +132,8 @@ def test_approval_is_all_or_nothing(client: TestClient, session: Session) -> Non
         ("scanned", "archived", 200),
         ("scanned", "sold", 409),
         ("listed", "archived", 409),
-        ("scanned", "approved", 422),
+        ("ended", "ready", 200),
+        ("scanned", "ready", 409),
     ],
 )
 def test_status_moves(

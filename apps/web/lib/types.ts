@@ -26,16 +26,15 @@ export interface Comparable {
 
 export interface PriceRun {
   id: string;
-  hint: string | null;
   comparables: Comparable[];
   reasoning: string | null;
   market_price: string | null;
 }
 
 export interface Item {
+  label_count?: number;
   id: string;
   sku: string;
-  upc: string;
   status: Status;
   research_state: ResearchState;
   research_error: string | null;
@@ -44,6 +43,9 @@ export interface Item {
   title: string | null;
   description: string | null;
   category_id: string | null;
+  category: string | null;
+  brand: string | null;
+  item_type: string | null;
   condition: Condition;
   market_price: string | null;
   discount_percent: number | null;
@@ -68,6 +70,7 @@ export interface Category {
 export interface Export {
   id: string;
   item_count: number;
+  starts_at: string | null;
   created_at: string;
 }
 

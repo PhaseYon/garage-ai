@@ -16,6 +16,9 @@ import { useAction, useApi, useBrowserCheck } from "@/lib/hooks";
 import { plural } from "@/lib/items";
 import type { Export } from "@/lib/types";
 
+const showTime = (time: string) =>
+  new Date(time).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+
 export default function ExportsPage() {
   const { data: exports, error } = useApi<Export[]>("/exports");
   const action = useAction();
@@ -36,6 +39,8 @@ export default function ExportsPage() {
   const downloadAgain = (file: Export) =>
     action.run(async () => setResult(await saveExport(file, await writableFolder())));
 
+  const startsAt = exports?.[0]?.starts_at;
+
   return (
     <Content className="gap-y-10 lg:grid-cols-2 lg:gap-x-16">
       <section className="grid content-start gap-4 lg:row-span-2">
@@ -45,9 +50,9 @@ export default function ExportsPage() {
         <Loading error={error} done={!!exports} />
         {exports?.length === 0 && (
           <p className="text-soft">
-            None yet. Approve some items, then{" "}
-            <Link href="/boxes?show=approved" className={linkClass}>
-              export them from Home
+            None yet.{" "}
+            <Link href="/boxes" className={linkClass}>
+              Export your boxes from Home
             </Link>
             .
           </p>
@@ -56,11 +61,11 @@ export default function ExportsPage() {
           {exports?.map((file) => (
             <li key={file.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
               <span>
-                {new Date(file.created_at).toLocaleString([], {
-                  dateStyle: "medium",
-                  timeStyle: "short",
-                })}
-                <span className="block text-soft">{plural(file.item_count, "item")}</span>
+                {showTime(file.created_at)}
+                <span className="block text-soft">
+                  {plural(file.item_count, "item")}
+                  {file.starts_at && ` · Goes live ${showTime(file.starts_at)}`}
+                </span>
               </span>
               <Button disabled={action.busy} onClick={() => downloadAgain(file)}>
                 Download again
@@ -77,16 +82,32 @@ export default function ExportsPage() {
             <OutsideLink href="https://www.ebay.com/sh/reports/uploads">
               Seller Hub uploads
             </OutsideLink>
-            . Don&apos;t open and re-save it in Excel first, because that can drop leading zeros
-            from barcodes.
+            . Don&apos;t open and re-save it in Excel first, because that can change the file.
+            {startsAt && ` Upload it before ${showTime(startsAt)}, or eBay will reject it.`}
           </li>
-          <li>
-            Open{" "}
-            <OutsideLink href="https://www.ebay.com/sh/lst/drafts">your eBay drafts</OutsideLink>,
-            add the photos there, and publish. The file can&apos;t carry photos.
-          </li>
+          {startsAt ? (
+            <li>
+              Look over{" "}
+              <OutsideLink href="https://www.ebay.com/sh/lst/scheduled">
+                your scheduled listings
+              </OutsideLink>{" "}
+              and delete anything wrong. The rest go live by themselves.
+            </li>
+          ) : (
+            <li>
+              Open{" "}
+              <OutsideLink href="https://www.ebay.com/sh/lst/drafts">your eBay drafts</OutsideLink>,
+              add the photos there, and publish. Set the condition there too if it&apos;s open box or
+              for parts.
+            </li>
+          )}
           <li>Come back and mark each item as listed.</li>
         </ol>
+        <p>
+          <Link href="/#demo" className={linkClass}>
+            Watch the whole process
+          </Link>
+        </p>
       </section>
       {folderSupported && (
         <section className="grid gap-4">

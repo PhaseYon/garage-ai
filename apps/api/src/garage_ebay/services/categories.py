@@ -5,9 +5,14 @@ from functools import lru_cache
 from operator import itemgetter
 from pathlib import Path
 
-from garage_ebay.schemas import Category
+from pydantic import BaseModel
 
 DATA_FILE = Path(__file__).parents[1] / "data/categories.csv.gz"
+
+
+class Category(BaseModel):
+    id: str
+    path: str
 
 
 def words(text: str) -> set[str]:
@@ -18,6 +23,15 @@ def words(text: str) -> set[str]:
 def load_categories() -> dict[str, Category]:
     with gzip.open(DATA_FILE, "rt", encoding="utf-8", newline="") as file:
         return {row[0]: Category(id=row[0], path=row[1]) for row in csv.reader(file)}
+
+
+def list_categories(top: str) -> str:
+    groups: dict[str, list[str]] = {}
+    for category in load_categories().values():
+        if category.path.startswith(f"{top} > "):
+            parent, _, name = category.path.rpartition(" > ")
+            groups.setdefault(parent.removeprefix(f"{top} > "), []).append(name)
+    return "\n".join(f"{parent}: {' | '.join(names)}" for parent, names in groups.items())
 
 
 @lru_cache

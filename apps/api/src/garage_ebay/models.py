@@ -23,8 +23,7 @@ class Base(DeclarativeBase):
 
 class ItemStatus(enum.StrEnum):
     SCANNED = "scanned"
-    AWAITING_APPROVAL = "awaiting_approval"
-    APPROVED = "approved"
+    READY = "ready"
     EXPORTED = "exported"
     LISTED = "listed"
     SOLD = "sold"
@@ -32,14 +31,6 @@ class ItemStatus(enum.StrEnum):
     ENDED = "ended"
     FAILED = "failed"
     ARCHIVED = "archived"
-
-
-ACTIVE_STATUSES = frozenset(ItemStatus) - {
-    ItemStatus.SOLD,
-    ItemStatus.SHIPPED,
-    ItemStatus.ENDED,
-    ItemStatus.ARCHIVED,
-}
 
 
 class ResearchState(enum.StrEnum):
@@ -74,7 +65,6 @@ class Item(Base):
     __tablename__ = "items"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
-    upc: Mapped[str] = mapped_column(String(13), index=True)
     status: Mapped[ItemStatus] = mapped_column(
         _enum_column(ItemStatus, "item_status"), default=ItemStatus.SCANNED
     )
@@ -82,15 +72,16 @@ class Item(Base):
         _enum_column(ResearchState, "research_state"), default=ResearchState.PENDING
     )
     research_error: Mapped[str | None] = mapped_column(Text)
-    research_hint: Mapped[str | None] = mapped_column(Text)
     research_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     research_tries: Mapped[int] = mapped_column(default=0, server_default="0")
     research_findings: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
-    barcode_checked: Mapped[bool] = mapped_column(default=False, server_default="false")
+    label_read: Mapped[bool] = mapped_column(default=False, server_default="false")
     product_name: Mapped[str | None] = mapped_column(Text)
     title: Mapped[str | None] = mapped_column(String(80))
     description: Mapped[str | None] = mapped_column(Text)
     category_id: Mapped[str | None] = mapped_column(String(16))
+    brand: Mapped[str | None] = mapped_column(String(65))
+    item_type: Mapped[str | None] = mapped_column(String(65))
     condition: Mapped[Condition] = mapped_column(
         _enum_column(Condition, "condition"), default=Condition.NEW
     )
@@ -130,7 +121,6 @@ class PriceRun(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
     item_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("items.id"), index=True)
-    hint: Mapped[str | None] = mapped_column(Text)
     comparables: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
     reasoning: Mapped[str | None] = mapped_column(Text)
     market_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
@@ -143,6 +133,7 @@ class Export(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
     item_count: Mapped[int]
     content: Mapped[str] = mapped_column(Text)
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

@@ -1,6 +1,7 @@
 [
   {
     "name": "Plenty of recent sales",
+    "confident": true,
     "product": "Sony WH-1000XM4 headphones",
     "condition": "new",
     "sales": [
@@ -20,6 +21,7 @@
   },
   {
     "name": "One absurdly high price",
+    "confident": true,
     "product": "LEGO Star Wars Millennium Falcon 75257",
     "condition": "new",
     "sales": [
@@ -32,6 +34,7 @@
   },
   {
     "name": "For parts mixed in",
+    "confident": true,
     "product": "Nintendo Switch Pro Controller",
     "condition": "used",
     "bad_rows": [1, 3],
@@ -46,6 +49,7 @@
   },
   {
     "name": "Wrong model and accessories mixed in",
+    "confident": true,
     "product": "Apple AirPods Pro 2nd Generation",
     "condition": "new",
     "bad_rows": [1, 2, 4],
@@ -98,5 +102,17 @@
       ["Oster 2605 Hand Blender New in Box", 26, 410]
     ],
     "fair_price": [18, 32]
+  },
+  {
+    "name": "Sales that don't agree",
+    "confident": false,
+    "product": "HP 300GB 10K SAS 2.5in hard drive 507127-B21",
+    "condition": "new",
+    "sales": [
+      ["HP 507127-B21 300GB 10K SAS 2.5in Hard Drive New", 20, 4],
+      ["HP 300GB 10K SAS 2.5in 507127-B21 New Sealed", 95, 12],
+      ["New HP 507127-B21 300GB SAS 2.5 10K HDD", 290, 21]
+    ],
+    "fair_price": [20, 290]
   }
 ]

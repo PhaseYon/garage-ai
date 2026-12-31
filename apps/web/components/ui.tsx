@@ -1,12 +1,14 @@
 import type { ComponentProps, ReactNode } from "react";
 
 const DOT =
-  "grid size-32 shrink-0 cursor-pointer place-items-center whitespace-pre-line rounded-full px-2 text-center text-2xl/7 short:size-24 short:text-xl/6 disabled:cursor-default disabled:bg-fill disabled:text-soft has-disabled:bg-fill has-disabled:text-soft";
+  "grid size-32 shrink-0 cursor-pointer place-items-center whitespace-pre-line rounded-full px-2 text-center text-2xl/7 short:size-24 short:text-xl/6 md:size-auto md:min-h-12 md:px-6 md:text-base md:whitespace-normal disabled:cursor-default disabled:bg-fill disabled:text-soft has-disabled:bg-fill has-disabled:text-soft";
 
 const VARIANTS = {
   dot: `${DOT} bg-accent font-medium text-white`,
   main: "min-h-14 w-full cursor-pointer rounded-full bg-accent px-6 text-xl font-medium text-white disabled:cursor-default disabled:bg-fill disabled:text-soft",
   pill: "inline-flex min-h-12 w-fit cursor-pointer items-center justify-center rounded-full bg-fill px-6 disabled:cursor-default disabled:text-soft has-disabled:text-soft",
+  action:
+    "inline-flex min-h-12 w-fit cursor-pointer items-center justify-center rounded-full bg-accent px-6 font-medium text-white disabled:cursor-default disabled:bg-fill disabled:text-soft",
   plain: "inline-grid min-h-12 min-w-12 cursor-pointer place-items-center text-soft disabled:cursor-default",
 };
 

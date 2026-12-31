@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     auth: Literal["clerk", "local"] = "clerk"
     clerk_issuer: str | None = None
     owner_email: str | None = None
+    s3_bucket: str | None = None
+    aws_region: str = "us-east-1"
+    aws_access_key_id: str | None = None
+    aws_secret_access_key: str | None = None
     web_url: str = "http://localhost:3000"
     sentry_dsn: str | None = None
     otel_exporter_otlp_endpoint: str | None = None

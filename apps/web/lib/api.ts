@@ -17,7 +17,6 @@ export class ApiError extends Error {
 
 const INPUT_ERRORS: Record<string, string> = {
   email: "Enter an email address, like name@example.com.",
-  upc: "That barcode doesn’t look right. Check its 12 or 13 digits.",
   item_id: "Item not found.",
   title: "The title can have up to 80 characters.",
   category_id: "Search for a category and pick one from the list.",

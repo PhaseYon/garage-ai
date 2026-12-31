@@ -9,6 +9,7 @@ from garage_ebay.db import get_async_engine, in_session
 from garage_ebay.routes import categories, exports, items, members, photos, preferences, research
 from garage_ebay.routes.access import check_access
 from garage_ebay.services.items import ItemRuleError
+from garage_ebay.services.photos import InvalidImageError
 from garage_ebay.services.queue import requeue_interrupted, run_queue
 from garage_ebay.services.research import run_research
 from garage_ebay.tracing import provider, start_monitoring
@@ -36,3 +37,9 @@ for module in (items, photos, research, exports, categories, preferences, member
 @app.exception_handler(ItemRuleError)
 def item_rule_error(_: Request, error: ItemRuleError) -> JSONResponse:
     return JSONResponse({"detail": str(error)}, 409)
+
+
+@app.exception_handler(InvalidImageError)
+def invalid_image_error(_: Request, __: InvalidImageError) -> JSONResponse:
+    message = "This file isn't a photo we can read. Use a JPEG, PNG or WebP."
+    return JSONResponse({"detail": message}, 422)

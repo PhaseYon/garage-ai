@@ -2,7 +2,7 @@
 
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
-import { isApprovable, isEditable, missingForApproval, NEXT_STATUSES } from "@/lib/items";
+import { isEditable, NEXT_STATUSES } from "@/lib/items";
 import type { Item, ItemProps, Status } from "@/lib/types";
 import type { ItemDraft } from "./item-form";
 import { Button, Dock, ErrorText } from "./ui";
@@ -38,51 +38,42 @@ export function ArchiveButton(props: ItemProps) {
   );
 }
 
-function DraftDock({ item, draft }: { item: Item; draft: ItemDraft }) {
-  const { busy, changed, error, save, approve } = draft;
-  const approvable = isApprovable(item);
-  const missing = approvable && !changed && missingForApproval(item);
-  if (!approvable && !changed && !busy && !error) return null;
-
-  const label = !approvable ? "Save" : changed ? "Save and approve" : "Approve";
-  return (
-    <Dock
-      note={
-        <>
-          <ErrorText>{error}</ErrorText>
-          {missing && <p className="text-soft">Needs {missing} before you can approve it.</p>}
-        </>
-      }
-      under={
-        approvable && changed && (
-          <Button variant="plain" disabled={busy} onClick={save}>
-            Save changes
-          </Button>
-        )
-      }
-    >
-      <Button variant="main" disabled={busy || !!missing} onClick={approvable ? approve : save}>
-        {busy ? "Saving…" : label}
-      </Button>
-    </Dock>
-  );
-}
-
 export function ItemDock({ item, draft, onChange }: ItemProps & { draft: ItemDraft }) {
   const { busy, error, move } = useStatusMove({ item, onChange });
-  if (isEditable(item)) return <DraftDock item={item} draft={draft} />;
+  if (draft.editing) {
+    return (
+      <Dock
+        note={<ErrorText>{draft.error}</ErrorText>}
+        under={
+          <Button variant="plain" disabled={draft.busy} onClick={draft.cancel}>
+            Cancel
+          </Button>
+        }
+      >
+        <Button variant="main" disabled={draft.busy} onClick={draft.save}>
+          {draft.busy ? "Saving…" : "Save"}
+        </Button>
+      </Dock>
+    );
+  }
 
   const [next, other] = NEXT_STATUSES[item.status] ?? [];
-  if (!next) return null;
+  const edit = isEditable(item) && (
+    <Button variant={next ? "plain" : "main"} disabled={busy} onClick={draft.edit}>
+      Edit
+    </Button>
+  );
+  if (!next) return edit && <Dock>{edit}</Dock>;
   return (
     <Dock
       note={<ErrorText>{error}</ErrorText>}
       under={
-        other && (
+        edit ||
+        (other && (
           <Button variant="plain" disabled={busy} onClick={() => move(other[0])}>
             {other[1]}
           </Button>
-        )
+        ))
       }
     >
       <Button variant="main" disabled={busy} onClick={() => move(next[0])}>

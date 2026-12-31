@@ -4,21 +4,21 @@ const list = document.querySelector("#boxes");
 const reset = document.querySelector("#reset");
 let aiming;
 
-function show(upc, button) {
+function show(id, button) {
   clearTimeout(aiming);
   window.box = undefined;
-  aiming = setTimeout(() => (window.box = upc), AIM_MS);
+  aiming = setTimeout(() => (window.box = id), AIM_MS);
   for (const other of list.children) other.ariaPressed = other === button;
   if (phone.contentWindow.location.pathname !== "/scan") {
     phone.contentDocument.querySelector('nav a[href="/scan"]').click();
   }
 }
 
-for (const { upc, title, note } of await (await fetch("/demo/boxes.json")).json()) {
+for (const { id, title, note } of await (await fetch("/demo/boxes.json")).json()) {
   const button = document.createElement("button");
-  button.innerHTML = `<img src="/demo/samples/${upc}.jpg" alt=""><span>${title}<small>${note}</small></span>`;
+  button.innerHTML = `<img src="/demo/samples/${id}.jpg" alt=""><span>${title}<small>${note}</small></span>`;
   button.ariaPressed = false;
-  button.onclick = () => show(upc, button);
+  button.onclick = () => show(id, button);
   list.append(button);
 }
 

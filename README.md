@@ -1,6 +1,6 @@
 # garage-ebay
 
-Turns boxed items into eBay listings. Scan the barcode, snap a photo, and the app looks up the product while Claude finds the going price and writes the listing. You approve, download one file, and upload it to eBay.
+Turns boxed items into eBay listings. Photograph the label, and Claude works out the product, finds the going price and writes the listing. You download one file and upload it to eBay.
 
 It runs on your computer. It never logs in to eBay or posts anything for you.
 
@@ -34,7 +34,7 @@ Without any keys everything still works, but you type the details and prices you
 
 Only the Anthropic key is required. Without a sold-price key, or if it's rejected, Claude uses the other site or searches the web, which is less reliable. The terminal shows a warning when a site refuses a request.
 
-Expect very roughly 2 to 8 cents per item. That's a guess, not a measurement, so check the Console after your first few and set a spending limit there.
+A test box cost about 0.2 cents. Each web search adds about 1 cent, at most 6 per box. Real boxes haven't been measured, so check the Console after your first few and set a spending limit there.
 
 ### Turn on logins
 
@@ -57,7 +57,7 @@ To let someone else in, invite them in Clerk, then add the same email under Sett
 | Access | Allows |
 | --- | --- |
 | Can look | See everything, change nothing |
-| Can look and change | Scan, edit, approve and export |
+| Can look and change | Scan, edit and export |
 | Admin | All of that, and manage people |
 
 ### Turn on monitoring
@@ -75,36 +75,44 @@ docker compose exec db psql -U garage garage_ebay_live -c "select trace_id, name
 
 ## Use it
 
-Home lists every box, newest first, with its price and status, and shows what you'd make from everything unsold. Filter sorts by price or shows one status, such as To approve or Research failed. You can always set your own price on an item.
+Home lists every box, newest first, with its photo, name, price and category, and shows what you'd make from everything unsold. Filter sorts by price or shows one status, such as Research failed.
 
 | Step | Where | What you do |
 | --- | --- | --- |
-| 1. Scan | Scan | Pick the type (it starts as New sealed and stays on what you pick), then point your phone at the barcode. Pricing starts right away. On a computer, type the barcode or use a USB scanner. The photo afterwards is optional |
-| 2. Approve | Home | Press Filter, then To approve. Check the price and category, change what you like, tick and approve |
-| 3. Export | Home | Press Filter, then Ready to export, then Export to download one file with everything you approved |
+| 1. Scan | Scan | Photograph the label, close and sharp. "Add another" takes up to 5 labels per box. Claude starts as soon as you press Next. Then photograph the closed box for the listing, or skip it. Move on to the next box while Claude works. On a computer, you can type the product name instead |
+| 2. Check | Home | Look over the names, prices and categories. To change one, open it and press Edit |
+| 3. Export | Home | Press Export to download one file with every item that's ready. A box needs a title, category, brand, type, photo and price |
 | 4. Upload | [Seller Hub](https://www.ebay.com/sh/reports/uploads) | Upload the file, then check eBay's results for failed rows |
-| 5. Publish | [eBay drafts](https://www.ebay.com/sh/lst/drafts) | Add photos and anything eBay asks for, then publish |
+| 5. Publish | [Scheduled listings](https://www.ebay.com/sh/lst/scheduled) | Delete anything wrong. The rest go live by themselves 24 hours after the export. Without [S3](#photos-for-ebay), the file makes [drafts](https://www.ebay.com/sh/lst/drafts) instead, and you add photos and publish there |
 | 6. Track | Home | Open the item and mark it listed, sold and shipped |
 
 **Price** = the market price Claude decides from recent sales, minus your discount. The item page shows the reasoning and every listing behind it. The default discount is 20%. Change it in Settings (the gear), or per item.
 
-**You'd make** = the price minus estimated eBay fees, before shipping. eBay prices the label from the box's weight, size and destination, so the app can't know it. If the buyer pays shipping, eBay also charges its fee on that amount.
+**You'd make** = the price minus estimated eBay fees, before shipping. eBay prices the label from the box's weight, size and destination, so the app can't know it. Shipping is free for the buyer, so that label comes out of this amount.
 
 ### Good to know
 
-- The photo is only saved with the box, for you. Claude never sees it.
-- If the barcode lookup finds nothing, the app asks for the product. Type it, and pricing starts.
-- Scan as fast as you like. Boxes wait their turn, because the free barcode lookup allows 6 a minute and 100 a day.
-- Don't open and re-save the file in Excel. It can drop leading zeros from barcodes.
-- eBay's file only accepts New or Used. For open box and for parts, pick the condition on eBay.
-- The file can't carry photos, because eBay needs them on a public website.
-- An exported item can't be edited. If eBay rejects it, mark it rejected, fix it and approve it again.
+- Claude only sees the label photos. The other one is for the listing.
+- If the label only has a part number, Claude searches the web for it, at most 3 times. Each search costs 1 cent.
+- A box counts as new and sealed unless the label says otherwise, such as "refurbished". You can change it with Edit.
+- Notes on the box, such as "don't sell", are ignored.
+- If Claude can't tell what it is, the app shows you the label and asks. Type the product, and pricing starts.
+- Don't open and re-save the file in Excel. It can change the file.
+- Upload a scheduled file within 24 hours. After that, its start time has passed and eBay rejects it.
+- A drafts file only accepts New or Used and has no photos. For open box and for parts, pick the condition on eBay.
+- An exported item can't be edited. If eBay rejects it, mark it rejected, edit it, then press Export it again.
+
+### Photos for eBay
+
+eBay loads each photo from a public link, so exporting copies the photos of the closed boxes to Amazon S3. Labels are never copied. In `apps/api/.env`, set `S3_BUCKET`, `AWS_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. The key only needs `s3:PutObject` on `photos/*`, and the bucket must let anyone read `photos/*`.
+
+Leave `S3_BUCKET` empty to make drafts without photos.
 
 ### Use it from your phone
 
 `./start.sh live` has no login, so anyone on the same Wi-Fi who opens the address can use it. Only do this at home.
 
-Your phone opens `http://<your computer's address>:3000`. Use "Photo of barcode". "Open camera" only appears over HTTPS, because browsers block the live camera without it.
+Your phone opens `http://<your computer's address>:3000`. "Take photo" opens your phone's own camera. The live camera inside the page only works over HTTPS.
 
 On Windows with WSL, other devices usually can't reach the app at first. Mirrored networking should fix that, though this hasn't been tested here: add the lines below to `C:\Users\<you>\.wslconfig`, run `wsl --shutdown`, start again, and allow port 3000 through Windows Firewall.
 
@@ -119,11 +127,11 @@ networkingMode=mirrored
 ./apps/demo/start.sh
 ```
 
-Open http://localhost:3100/phone. Click a box and the pretend phone scans it. "Reset test data" clears everything there.
+Open http://localhost:3100/phone. Click a box, then take its photos on the pretend phone. "Reset test data" clears everything there.
 
 The test app shows the same screens as the real app but has its own database and photos, so it can't touch your real items. Prices are made up, and nothing is sent to Claude or the lookup sites. Both apps can run at the same time.
 
-Open **What’s happening** and press **Simulate a box** to watch one box go from barcode to price, step by step. The steps are scripted.
+Open **What’s happening** and press **Simulate a box** to watch one box go from label to price, step by step. The steps are scripted.
 
 To check that every screen still works, start the test app and run the click-through test. It deletes the boxes in the test app first.
 
@@ -137,7 +145,7 @@ uv run --with playwright python ../demo/click_through.py
 
 - **Photos:** `apps/api/data/live-photos` for `live`, `apps/api/data/photos` for the website. Location data is removed.
 - **Everything else:** Postgres, in a Docker volume. `docker compose down -v` deletes it for good.
-- **Sent out:** the barcode goes to UPCitemdb. Photos stay on your computer. When AI pricing is on, the product name, condition and hints go to Anthropic, and the product name and condition go to SoldComps and CompsAPI. If you add their keys, Grafana gets the pricing traces and Sentry gets errors.
+- **Sent out:** when AI pricing is on, the label photos go to Anthropic, and the product name and condition go to Anthropic, SoldComps and CompsAPI. With S3 on, photos of the closed boxes become public when you export. If you add their keys, Grafana gets the pricing traces and Sentry gets errors.
 
 ## The code
 

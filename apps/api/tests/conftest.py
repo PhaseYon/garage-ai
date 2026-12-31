@@ -1,3 +1,4 @@
+import io
 import os
 import socket
 from collections.abc import Iterator
@@ -9,6 +10,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy import Connection, Engine, create_engine, make_url, text
 from sqlalchemy.orm import Session
 
@@ -70,9 +72,15 @@ def session(connection: Connection) -> Iterator[Session]:
         yield session
 
 
+def jpeg(width: int = 40, height: int = 30, **metadata: Any) -> bytes:
+    output = io.BytesIO()
+    Image.new("RGB", (width, height), "red").save(output, "JPEG", **metadata)
+    return output.getvalue()
+
+
 @pytest.fixture
 def item(session: Session) -> Item:
-    item = Item(upc="012345678905")
+    item = Item()
     session.add(item)
     session.commit()
     return item
@@ -96,7 +104,7 @@ class FakeSites:
 @pytest.fixture(autouse=True)
 def sites(monkeypatch: pytest.MonkeyPatch) -> FakeSites:
     fake = FakeSites()
-    for name in ("UPCITEMDB", "SOLDCOMPS", "COMPSAPI"):
+    for name in ("SOLDCOMPS", "COMPSAPI"):
         site = Site(name, "https://example.com", per_minute=60, at_once=8)
         site.client = httpx.AsyncClient(
             base_url="https://example.com", transport=httpx.MockTransport(fake.answer)
@@ -125,6 +133,7 @@ def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(get_settings(), "auth", "local")
     monkeypatch.setattr(get_settings(), "photo_dir", tmp_path / "photos")
     monkeypatch.setattr(get_settings(), "anthropic_api_key", None)
+    monkeypatch.setattr(get_settings(), "s3_bucket", None)
     monkeypatch.setattr(get_settings(), "soldcomps_api_key", "sold-key")
     monkeypatch.setattr(get_settings(), "compsapi_api_key", "comps-key")
 

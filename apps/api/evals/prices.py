@@ -36,7 +36,7 @@ async def price_once(
     item: dict[str, str | None], evidence: list[Comparable], live_total: int | None = None
 ) -> PriceDecision:
     await mark_bad_matches(item, evidence)
-    return await decide_price(item, evidence, live_total, search_web=False)
+    return await decide_price(item, evidence, live_total)
 
 
 def is_fair(case: dict[str, Any], price: float | None) -> bool:
@@ -77,7 +77,7 @@ async def judge_works(case: dict[str, Any]) -> bool:
 
 
 async def check_price(case: dict[str, Any]) -> bool:
-    item = {"product": case["product"], "condition": case["condition"], "owner_hint": None}
+    item = {"product": case["product"], "condition": case["condition"]}
     evidence = [comparables(case) for _ in range(RUNS)]
     decisions = await asyncio.gather(
         *(price_once(item, found, case.get("live_total")) for found in evidence)
@@ -89,9 +89,13 @@ async def check_price(case: dict[str, Any]) -> bool:
             [row for row, c in enumerate(found) if not c.used] == case.get("bad_rows", [])
             for found in evidence
         ),
-        "consistent": is_consistent(prices),
+        "consistent": case.get("confident") is False or is_consistent(prices),
         "fair": all(is_fair(case, price) for price in prices),
         "reasoning": verdict.sound,
+        "confidence": all(
+            decision.confident == case.get("confident", decision.confident)
+            for decision in decisions
+        ),
     }
     return report(case["name"], results, f"Prices: {prices}", f"Judge: {verdict.explanation}")
 

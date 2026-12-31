@@ -1,10 +1,13 @@
 import asyncio
+import io
 import json
 import shutil
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from datetime import date, timedelta
 from decimal import Decimal
+from math import dist
 from pathlib import Path
 from statistics import median
 from typing import Any
@@ -17,7 +20,9 @@ from alembic.config import Config
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from PIL import Image, ImageColor
 from sqlalchemy import make_url, text
+from starlette.middleware.base import RequestResponseEndpoint
 
 from garage_ebay.config import get_settings
 from garage_ebay.db import get_engine
@@ -25,22 +30,24 @@ from garage_ebay.main import app as api
 from garage_ebay.main import lifespan
 from garage_ebay.models import Condition
 from garage_ebay.schemas import Comparable
-from garage_ebay.services import research
-from garage_ebay.services.claude import Listing, PriceDecision, ResearchError
+from garage_ebay.services import exports, research
+from garage_ebay.services.claude import Label, Listing, PriceDecision, ResearchError
 
 STATIC = Path(__file__).parent / "static"
 BOXES: dict[str, dict[str, Any]] = {
-    box["upc"]: box for box in json.loads((STATIC / "boxes.json").read_text())
+    box["id"]: box for box in json.loads((STATIC / "boxes.json").read_text())
 }
 STEP_SECONDS = 1.5
 UNKNOWN = "Unknown box"
 SCRIPTS = (
-    b'<head><script src="/demo/camera.js"></script>'
+    b'<head><script src="/demo/pretend-camera.js"></script>'
     b'<script type="module" src="/demo/activity.js"></script>'
 )
 PAGE_HEADERS = ("content-type", "cache-control", "location", "vary")
 
-logs: dict[str, list[dict[str, str | None]]] = {}
+Entry = dict[str, str | None]
+latest: dict[str, Any] = {"name": None, "steps": []}
+box_log: ContextVar[list[Entry]] = ContextVar("box_log")
 
 settings = get_settings()
 settings.database_url = (
@@ -52,6 +59,8 @@ settings.photo_dir = Path(__file__).parent / "data/photos"
 settings.anthropic_api_key = settings.soldcomps_api_key = settings.compsapi_api_key = None
 settings.sentry_dsn = settings.otel_exporter_otlp_endpoint = None
 settings.auth = "local"
+settings.s3_bucket = "garage-ebay-test-app"
+settings.aws_access_key_id = settings.aws_secret_access_key = None
 
 
 def sample_box(title: str) -> dict[str, Any]:
@@ -68,15 +77,16 @@ def sample_sale(title: str, price: int, days_ago: int) -> Comparable:
     )
 
 
-def start_log(name: str | None, kept: Sequence[dict[str, str | None]] = ()) -> None:
-    logs.pop(name or UNKNOWN, None)
-    logs[name or UNKNOWN] = list(kept)
+def start_log(name: str | None, kept: Sequence[Entry] = ()) -> None:
+    steps = list(kept)
+    box_log.set(steps)
+    latest.update(name=name or UNKNOWN, steps=steps)
 
 
 @asynccontextmanager
-async def step(name: str | None, who: str, doing: str) -> AsyncIterator[dict[str, str | None]]:
-    entry: dict[str, str | None] = {"who": who, "doing": doing, "result": None}
-    logs.setdefault(name or UNKNOWN, []).append(entry)
+async def step(who: str, doing: str) -> AsyncIterator[Entry]:
+    entry: Entry = {"who": who, "doing": doing, "result": None}
+    box_log.get([]).append(entry)
     await asyncio.sleep(STEP_SECONDS)
     try:
         yield entry
@@ -85,19 +95,27 @@ async def step(name: str | None, who: str, doing: str) -> AsyncIterator[dict[str
         raise
 
 
-async def pretend_lookup(upc: str) -> str | None:
-    box = BOXES.get(upc, {"title": "Sample Product"})
+def recognize(photo: bytes) -> dict[str, Any]:
+    with Image.open(io.BytesIO(photo)) as image:
+        corner = image.convert("RGB").resize((9, 9)).crop((0, 0, 1, 1)).tobytes()
+    found = min(BOXES.values(), key=lambda box: dist(corner, ImageColor.getrgb(box["color"])))
+    close = dist(corner, ImageColor.getrgb(found["color"])) < 40
+    return found if close else {"title": "Sample Product"}
+
+
+async def pretend_label(photos: Sequence[bytes]) -> Label:
+    box = recognize(photos[0])
     name = None if box.get("unknown") else box["title"]
     start_log(name)
-    async with step(name, "UPCitemdb", f"Looking up barcode {upc}") as entry:
-        entry["result"] = f"Found {name}" if name else "Not found. You type the name"
-    return name
+    async with step("Haiku", "Reading the label") as entry:
+        entry["result"] = f"Found {name}" if name else "Can't tell. You type the name"
+    return Label(product=name, condition=Condition(box.get("condition", "new")))
 
 
 async def pretend_listing(facts: dict[str, str | None]) -> Listing:
     name = facts["product_name"] or ""
-    start_log(name, [e for e in logs.get(name, []) if e["who"] == "UPCitemdb"])
-    async with step(name, "Haiku", "Writing the listing") as entry:
+    start_log(name, [e for e in box_log.get([]) if e["doing"] == "Reading the label"])
+    async with step("Haiku", "Writing the listing") as entry:
         entry["result"] = f"Search eBay sales for “{name}”"
     return Listing(
         product=name,
@@ -105,25 +123,27 @@ async def pretend_listing(facts: dict[str, str | None]) -> Listing:
         title=name,
         paragraphs=["Sample description.", "This text is made up. Claude didn't write it."],
         category_path=sample_box(name).get("category"),
+        brand=name.split()[0],
+        item_type="Sample",
     )
 
 
 async def pretend_recent_sales(search: str, _: Condition) -> list[Comparable]:
     prices = sample_box(search)["prices"]
     sales = [sample_sale(search, price, days) for days, price in enumerate(prices, 3)]
-    async with step(search, "SoldComps", "Fetching sales from the last 90 days") as entry:
+    async with step("SoldComps", "Fetching sales from the last 90 days") as entry:
         entry["result"] = f"{len(sales) + 1} sales"
     return [*sales, sample_sale(f"{search} (for parts)", 9, 8)]
 
 
 async def pretend_older_sales(search: str, _: Condition) -> list[Comparable]:
-    async with step(search, "CompsAPI", "Too few sales. Fetching the last 3 years") as entry:
+    async with step("CompsAPI", "Too few sales. Fetching the last 3 years") as entry:
         entry["result"] = "1 sale"
     return [sample_sale(f"{search} (broken, for parts)", 12, 400)]
 
 
 async def pretend_live_listings(search: str, _: Condition) -> tuple[list[Comparable], int]:
-    async with step(search, "CompsAPI", "Fetching listings for sale now") as entry:
+    async with step("CompsAPI", "Fetching listings for sale now") as entry:
         entry["result"] = "None for sale"
     return [], 0
 
@@ -131,7 +151,7 @@ async def pretend_live_listings(search: str, _: Condition) -> tuple[list[Compara
 async def pretend_matching(item: dict[str, str | None], comparables: list[Comparable]) -> None:
     if not comparables:
         return
-    async with step(item["product"], "Haiku", "Checking for bad matches") as entry:
+    async with step("Haiku", "Checking for bad matches") as entry:
         for comparable in comparables:
             if "for parts" in comparable.title:
                 comparable.used, comparable.reason = False, "For parts"
@@ -140,25 +160,26 @@ async def pretend_matching(item: dict[str, str | None], comparables: list[Compar
 
 
 async def pretend_price(
-    item: dict[str, str | None], comparables: Sequence[Comparable], _: int | None
+    item: dict[str, str | None], comparables: Sequence[Comparable], *_: object, **__: object
 ) -> PriceDecision:
     prices = [c.total_price for c in comparables if c.used]
     doing = f"Deciding the price from {len(prices)} good sales, ${min(prices)} to ${max(prices)}"
-    async with step(item["product"], "Sonnet", doing) as entry:
-        if sample_box(item["product"] or "").get("fails") and not item["owner_hint"]:
-            raise ResearchError("Claude is busy right now. Try again in a minute.")
+    async with step("Haiku", doing) as entry:
+        if sample_box(item["product"] or "").get("fails"):
+            raise ResearchError("Claude is busy right now.")
         price = median(prices)
         entry["result"] = f"Market price ${price}"
     return PriceDecision(
         reasoning="Sample reasoning. This price is made up. Claude didn't pick it.",
         price=float(price),
+        confident=True,
         web_listings=[],
     )
 
 
 patch.multiple(
     research,
-    lookup_product=pretend_lookup,
+    read_label=pretend_label,
     write_listing=pretend_listing,
     recent_sales=pretend_recent_sales,
     older_sales=pretend_older_sales,
@@ -167,10 +188,22 @@ patch.multiple(
     decide_price=pretend_price,
 ).start()
 
+patch.multiple(exports, publish_photos=lambda _: None, LIVE_ACTION="TestApp").start()
+
 app = FastAPI(lifespan=lifespan, openapi_url=None)
 app.mount("/api", api)
 app.mount("/demo", StaticFiles(directory=STATIC))
 web = httpx.AsyncClient(base_url="http://127.0.0.1:3101", timeout=30)
+
+
+@app.middleware("http")
+async def always_check_for_changes(
+    request: Request, call_next: RequestResponseEndpoint
+) -> Response:
+    response = await call_next(request)
+    if request.url.path.startswith(("/demo", "/phone")):
+        response.headers["cache-control"] = "no-cache"
+    return response
 
 
 @app.get("/phone")
@@ -180,13 +213,12 @@ def phone() -> FileResponse:
 
 @app.get("/activity")
 def activity() -> dict[str, Any]:
-    name = next(reversed(logs), None)
-    return {"name": name, "steps": logs.get(name or "", [])}
+    return latest
 
 
 @app.post("/reset", status_code=204)
 def reset() -> None:
-    logs.clear()
+    latest.update(name=None, steps=[])
     with get_engine().begin() as connection:
         connection.execute(text("TRUNCATE items, exports, preferences, spans CASCADE"))
     shutil.rmtree(settings.photo_dir, ignore_errors=True)

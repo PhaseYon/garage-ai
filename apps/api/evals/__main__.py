@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from evals.end_to_end import check_end_to_end
+from evals.labels import LABEL_CASES, check_label
 from evals.prices import check_price, judge_works
 
 CASES = json.loads((Path(__file__).parent / "cases.json").read_text())
@@ -19,21 +20,23 @@ END_TO_END_TESTS: list[Test] = [
     if "end_to_end" in case
 ]
 PRICE_TESTS: list[Test] = [(case["name"], check_price, case) for case in CASES]
+LABEL_TESTS: list[Test] = [(case["name"], check_label, case) for case in LABEL_CASES]
+ALL_TESTS = END_TO_END_TESTS + PRICE_TESTS + LABEL_TESTS
 
 
 def choose(words: Sequence[str]) -> list[Test]:
     if not words:
         return END_TO_END_TESTS + [test for test in PRICE_TESTS if test[0] == QUICK_PRICE_TEST]
     if list(words) == ["all"]:
-        return END_TO_END_TESTS + PRICE_TESTS
+        return ALL_TESTS
     wanted = " ".join(words).lower()
-    return [test for test in END_TO_END_TESTS + PRICE_TESTS if wanted in test[0].lower()]
+    return [test for test in ALL_TESTS if wanted in test[0].lower()]
 
 
 async def main(words: Sequence[str]) -> None:
     tests = choose(words)
     if not tests:
-        names = "\n  ".join(name for name, *_ in END_TO_END_TESTS + PRICE_TESTS)
+        names = "\n  ".join(name for name, *_ in ALL_TESTS)
         sys.exit(f"No test has that name. Pick one of these, or all:\n  {names}")
     if not await judge_works(CASES[0]):
         sys.exit("FAIL  The judge accepted bad reasoning or rejected good reasoning. Fix it first.")

@@ -1,17 +1,7 @@
 import Link from "next/link";
+import { ScanDemo } from "@/components/scan-demo";
 import { SignUpButton } from "@/components/sign-up-button";
 import { OutsideLink } from "@/components/ui";
-import { DEMO_URL } from "@/lib/auth";
-
-const STEPS = [
-  ["Scan", "Point your phone at the barcode and take a photo."],
-  ["Price", "Claude finds recent eBay sales, drops the bad matches and picks a fair price."],
-  ["Approve", "You check the price and the listing. Nothing goes out without your yes."],
-  ["Sell", "Download one file with every approved box and upload it to eBay."],
-];
-
-const mainLink =
-  "inline-flex min-h-14 items-center rounded-full bg-accent px-8 text-xl font-medium text-white";
 
 export default function HomePage() {
   return (
@@ -22,32 +12,17 @@ export default function HomePage() {
           Log in
         </Link>
       </header>
-      <main className="flex flex-1 flex-col justify-center gap-16 py-12 md:gap-24">
-        <section className="grid justify-items-start gap-8">
-          <h1 className="max-w-3xl text-5xl/14 md:text-7xl/20">From a box in the garage to an eBay listing</h1>
+      <main className="grid flex-1 content-start gap-12 py-12 lg:grid-cols-2 lg:gap-16">
+        <section className="grid content-start justify-items-start gap-8">
+          <h1 className="text-5xl/14 lg:text-6xl/18">From a box in the garage to an eBay listing</h1>
           <p className="max-w-xl text-xl text-soft">
-            Scan a barcode. An AI agent finds out what it is, what it sells for, and writes the listing.
+            Photograph the label. An AI agent finds out what it is, what it sells for, and writes the listing.
           </p>
-          <div className="flex flex-wrap items-center gap-4">
-            <a href={DEMO_URL} className={mainLink}>
-              Try the demo
-            </a>
-            <SignUpButton />
-          </div>
+          <SignUpButton />
         </section>
-        <ol className="grid gap-8 md:grid-cols-4">
-          {STEPS.map(([title, text], index) => (
-            <li key={title} className="border-t border-line pt-4">
-              <h2>
-                {index + 1}. {title}
-              </h2>
-              <p className="text-soft">{text}</p>
-            </li>
-          ))}
-        </ol>
+        <ScanDemo />
       </main>
-      <footer className="flex flex-wrap justify-between gap-4 py-8 text-soft">
-        <span>The demo uses made-up boxes and scripted AI answers.</span>
+      <footer className="flex flex-wrap justify-end gap-4 py-8 text-soft">
         <OutsideLink href="https://github.com/PhaseYon/garage-ai">Code on GitHub</OutsideLink>
       </footer>
     </div>

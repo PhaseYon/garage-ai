@@ -79,7 +79,7 @@ function downloadFile(name: string, content: Blob): void {
 export async function saveExport({ id }: Export, folder: Folder | undefined): Promise<string> {
   const response = await request(`/exports/${id}/file`);
   const disposition = response.headers.get("Content-Disposition") ?? "";
-  const name = /filename="([^"]+)"/.exec(disposition)?.[1] ?? "ebay-drafts.csv";
+  const name = /filename="([^"]+)"/.exec(disposition)?.[1] ?? "ebay.csv";
   const content = await response.blob();
   if (folder) {
     try {

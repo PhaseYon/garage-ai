@@ -8,13 +8,13 @@ import type { Item } from "@/lib/types";
 import { linkClass } from "./ui";
 
 export function UnnamedBox() {
-  const scanned = useBoxes().map((box) => box.item.id);
+  const scanned = useBoxes().map(({ itemId }) => itemId);
   const { data: items } = useApi<Item[]>("/items", { poll: true });
   const unnamed = items?.find((item) => scanned.includes(item.id) && needsName(item));
   if (!unnamed) return null;
   return (
     <p role="status" className="px-8 py-4 md:col-span-2 md:p-0">
-      Couldn’t identify {unnamed.upc}.{" "}
+      Couldn’t identify a box.{" "}
       <Link href={`/items/${unnamed.id}`} className={linkClass}>
         What’s the product?
       </Link>

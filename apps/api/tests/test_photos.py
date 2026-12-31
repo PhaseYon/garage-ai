@@ -8,7 +8,8 @@ from sqlalchemy.orm import Session
 
 from garage_ebay.config import get_settings
 from garage_ebay.models import Item, ItemStatus
-from garage_ebay.services import photos
+from garage_ebay.routes import deps
+from tests.conftest import jpeg
 
 ORIENTATION, MAKE, GPS = 0x0112, 0x010F, 0x8825
 
@@ -18,11 +19,9 @@ def jpeg_with_metadata() -> bytes:
     exif[ORIENTATION] = 6
     exif[MAKE] = "SecretPhone"
     exif.get_ifd(GPS)[1] = "N"
-    output = io.BytesIO()
-    Image.new("RGB", (2000, 1000), "red").save(
-        output, "JPEG", exif=exif, comment=b"SecretComment", xmp=b"SecretXmp", icc_profile=b"Secret"
+    return jpeg(
+        2000, 1000, exif=exif, comment=b"SecretComment", xmp=b"SecretXmp", icc_profile=b"Secret"
     )
-    return output.getvalue()
 
 
 def test_photo_is_turned_shrunk_and_stripped(client: TestClient, item: Item) -> None:
@@ -55,7 +54,7 @@ def test_bad_uploads_are_rejected(
     assert client.post(url, files={"file": b"not an image"}).status_code == 422
     assert client.post(url, files={"file": photo[: len(photo) // 2]}).status_code == 422
     with monkeypatch.context() as patch:
-        patch.setattr(photos, "MAX_UPLOAD_BYTES", 100)
+        patch.setattr(deps, "MAX_UPLOAD_BYTES", 100)
         assert client.post(url, files={"file": photo}).status_code == 413
     item.status = ItemStatus.EXPORTED
     session.commit()

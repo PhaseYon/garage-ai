@@ -15,6 +15,16 @@ from garage_ebay.services.categories import match_category
 from garage_ebay.services.claude import write_listing
 
 
+def refuse(request: httpx.Request) -> httpx.Response:
+    raise httpx.ConnectError(f"Evals never call {request.url.host}")
+
+
+for site in (market.SOLDCOMPS, market.COMPSAPI):
+    site.client = httpx.AsyncClient(
+        base_url="https://mock.test", transport=httpx.MockTransport(refuse)
+    )
+
+
 @contextmanager
 def mocked_sales(case: dict[str, Any]) -> Iterator[None]:
     def answer(request: httpx.Request) -> httpx.Response:
@@ -44,11 +54,7 @@ def mocked_sales(case: dict[str, Any]) -> Iterator[None]:
 
 async def check_end_to_end(case: dict[str, Any]) -> bool:
     expected = case["end_to_end"]
-    facts = {
-        "product_name": expected["product_name"],
-        "condition": case["condition"],
-        "owner_hint": None,
-    }
+    facts = {"product_name": expected["product_name"], "condition": case["condition"]}
     listing = await write_listing(facts)
     with mocked_sales(case):
         evidence = await market.recent_sales(listing.search or "", Condition(case["condition"]))

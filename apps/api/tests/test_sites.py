@@ -11,7 +11,6 @@ from garage_ebay.services import market
 from garage_ebay.services.sites import Site, SiteBusyError, SiteUnavailableError
 from tests.conftest import FakeSites
 
-LOOKUP = "/prod/trial/lookup"
 SOLD = "/v1/scrape"
 
 
@@ -26,42 +25,19 @@ def test_tests_cannot_reach_a_real_site() -> None:
         asyncio.run(site.get(SOLD))
 
 
-@pytest.mark.parametrize(
-    ("response", "expected"),
-    [
-        (httpx.Response(200, json={"items": [{"title": "Sony WH-1000XM4"}]}), "Sony WH-1000XM4"),
-        (httpx.Response(200, json={"items": []}), None),
-        (httpx.Response(404, json={"code": "NOT_FOUND"}), None),
-        (httpx.Response(400, json={"code": "INVALID_UPC"}), None),
-    ],
-)
-def test_product_lookup(sites: FakeSites, response: httpx.Response, expected: str | None) -> None:
-    sites.replies[LOOKUP] = [response]
-
-    assert asyncio.run(market.lookup_product("012345678905")) == expected
-
-
-def test_too_many_requests_is_not_an_unknown_product(sites: FakeSites) -> None:
+def test_too_many_requests_pauses_the_site(sites: FakeSites) -> None:
     reset = datetime.now(UTC).replace(microsecond=0) + timedelta(hours=5)
     headers = {"X-RateLimit-Reset": str(int(reset.timestamp()))}
-    sites.replies[LOOKUP] = [
-        httpx.Response(429, json={"code": "EXCEED_LIMIT"}, headers=headers),
-        httpx.Response(200, json={"items": [{"title": "Never asked"}]}),
+    sites.replies[SOLD] = [
+        httpx.Response(429, json={"code": "rate_limited"}, headers=headers),
+        httpx.Response(200, json={"items": []}),
     ]
 
     for _ in range(2):
         with pytest.raises(SiteBusyError) as busy:
-            asyncio.run(market.lookup_product("012345678905"))
+            recent_sales()
         assert busy.value.until == reset
     assert len(sites.requests) == 1
-
-
-@pytest.mark.parametrize("response", [httpx.Response(503), httpx.Response(200, text="oops")])
-def test_a_broken_lookup_is_tried_again(sites: FakeSites, response: httpx.Response) -> None:
-    sites.replies[LOOKUP] = [response]
-
-    with pytest.raises(SiteBusyError):
-        asyncio.run(market.lookup_product("012345678905"))
 
 
 @pytest.mark.parametrize(

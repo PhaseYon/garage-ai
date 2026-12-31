@@ -14,7 +14,7 @@ BOXES_AT_ONCE = 8
 IDLE_SECONDS = 1
 MAX_TRIES = 3
 FAILURES_BEFORE_ALARM = 3
-TOO_BUSY = "Claude or a lookup site stayed too busy. Try again later."
+TOO_BUSY = "Claude or a lookup site stayed too busy."
 
 logger = logging.getLogger(__name__)
 failures_in_a_row: list[str] = []
