@@ -1,4 +1,4 @@
-import time
+import asyncio
 from collections.abc import Iterator, Sequence
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -10,19 +10,24 @@ from pydantic import BaseModel
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.orm import Session
 
+from garage_ebay import worker
 from garage_ebay.config import get_settings
 from garage_ebay.db import in_session
+from garage_ebay.lambdas import pricing
 from garage_ebay.models import Condition, Item, ItemStatus, Photo, ResearchState
 from garage_ebay.services import claude, queue, research
 from garage_ebay.services.claude import ResearchError
-from garage_ebay.services.photos import label_path, save_file
+from garage_ebay.services.photos import label_keys
 from garage_ebay.services.research import NO_PRICE
 from garage_ebay.services.sites import SiteBusyError
-from tests.conftest import FakeSites, jpeg
+from garage_ebay.services.storage import storage
+from tests.conftest import FakeSites, jpeg, run_pricing, upload
 
 RECENT = "/v1/scrape"
 OLDER = "/v1/sold"
 LIVE = "/v1/active"
+
+pytestmark = pytest.mark.usefixtures("aws")
 
 
 @pytest.fixture
@@ -30,7 +35,7 @@ def connection(engine: Engine) -> Iterator[Connection]:
     with engine.connect() as conn:
         yield conn
         conn.rollback()
-        conn.execute(text("TRUNCATE items, preferences CASCADE"))
+        conn.execute(text("TRUNCATE items, preferences, site_limits CASCADE"))
         conn.commit()
 
 
@@ -91,8 +96,9 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeClaude:
 
 
 @pytest.fixture
-def item(session: Session, item: Item) -> Item:
-    save_file(label_path(item.id, 0), jpeg())
+def item(session: Session, item: Item, aws: None) -> Item:
+    item.label_count = 1
+    storage().write(label_keys(item)[0], jpeg())
     item.photos.append(Photo())
     session.commit()
     return item
@@ -143,23 +149,12 @@ def current(client: TestClient, session: Session, item: Item) -> dict[str, Any]:
 
 
 def finished(client: TestClient, session: Session, item: Item) -> dict[str, Any]:
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline:
-        body = current(client, session, item)
-        if body["research_state"] not in ("waiting", "running"):
-            return body
-        time.sleep(0.02)
-    raise AssertionError(f"Still {body['research_state']}")
-
-
-def start(session: Session, item: Item) -> None:
-    item.research_state = ResearchState.WAITING
-    item.research_at = datetime.now(UTC)
-    session.commit()
+    run_pricing()
+    return current(client, session, item)
 
 
 def research_box(client: TestClient, session: Session, item: Item) -> dict[str, Any]:
-    start(session, item)
+    queue.enqueue(session, item)
     return finished(client, session, item)
 
 
@@ -169,9 +164,8 @@ def test_scanning_alone_prices_the_box(
     sites.replies[RECENT] = [recent(180, 190, 200)]
     fake.label.condition = Condition.USED
 
-    item = session.get_one(
-        Item, client.post("/items/scan", files=[("label", jpeg())] * 2).json()["id"]
-    )
+    labels = [upload(client, jpeg()) for _ in range(2)]
+    item = session.get_one(Item, client.post("/items/scan", json={"labels": labels}).json()["id"])
     body = finished(client, session, item)
 
     assert (body["research_state"], body["status"]) == ("ready", "scanned")
@@ -186,7 +180,7 @@ def test_a_typed_name_prices_the_box_without_a_label(
     client: TestClient, session: Session, sites: FakeSites, fake: FakeClaude
 ) -> None:
     sites.replies[RECENT] = [recent(180, 190, 200)]
-    scanned = client.post("/items/scan", data={"product_name": " HP 653957-001 "}).json()
+    scanned = client.post("/items/scan", json={"product_name": " HP 653957-001 "}).json()
 
     body = finished(client, session, session.get_one(Item, scanned["id"]))
 
@@ -341,14 +335,14 @@ def test_a_busy_site_puts_the_box_back(
 ) -> None:
     sites.replies[RECENT] = [httpx.Response(429, headers={"Retry-After": "3600"})]
 
-    start(session, item)
-    deadline = time.monotonic() + 5
-    while not sites.requests or current(client, session, item)["research_state"] != "waiting":
-        assert time.monotonic() < deadline
-        time.sleep(0.02)
+    body = research_box(client, session, item)
 
-    body = current(client, session, item)
+    assert body["research_state"] == "waiting"
     assert datetime.fromisoformat(body["research_at"]) > datetime.now(UTC) + timedelta(minutes=50)
+    message = {"Records": [{"body": str(item.id)}]}
+    pricing.handler(message, None)
+    assert len(sites.requests) == 1
+    assert current(client, session, item)["research_state"] == "waiting"
 
 
 def test_claude_that_stays_busy_fails_after_three_tries(
@@ -394,19 +388,50 @@ def test_a_busy_second_site_keeps_the_finished_work(
     assert sum(len(facts.get("listings", [])) for facts in fake.facts) == 4
 
 
-def test_the_oldest_waiting_box_goes_first(session: Session) -> None:
+def test_the_worker_starts_the_oldest_boxes_first(session: Session) -> None:
     now = datetime.now(UTC)
-    times = {"new": now - timedelta(1), "old": now - timedelta(2), "later": now + timedelta(1)}
+    minutes = {"new": -1, "old": -2, "later": 1, "busy": 4, "stopped": -3}
     boxes = {
-        name: Item(research_state=ResearchState.WAITING, research_at=at)
-        for name, at in times.items()
+        name: Item(
+            research_state=ResearchState.RUNNING
+            if name in ("busy", "stopped")
+            else ResearchState.WAITING,
+            research_at=now + timedelta(minutes=minute),
+        )
+        for name, minute in minutes.items()
     }
     session.add_all(boxes.values())
     session.commit()
 
-    claimed = [queue.claim_next(session) for _ in range(3)]
+    assert queue.due_boxes(session) == [boxes[name].id for name in ("stopped", "old", "new")]
 
-    assert claimed == [boxes["old"].id, boxes["new"].id, None]
+
+def test_a_box_being_priced_is_not_priced_twice(
+    client: TestClient, session: Session, item: Item, fake: FakeClaude
+) -> None:
+    queue.enqueue(session, item)
+
+    assert queue.claim(session, item.id)
+    assert not queue.claim(session, item.id)
+    session.rollback()
+    run_pricing()
+
+    assert fake.photos == []
+
+
+def test_a_box_that_keeps_crashing_is_marked_failed(
+    client: TestClient, session: Session, item: Item, fake: FakeClaude
+) -> None:
+    queue.enqueue(session, item)
+    for _ in range(queue.MAX_TRIES):
+        assert queue.claim(session, item.id)
+        item.research_at = datetime.now(UTC)
+        session.commit()
+
+    body = finished(client, session, item)
+
+    assert (body["research_state"], body["research_error"]) == ("failed", queue.KEPT_STOPPING)
+    assert fake.photos == []
 
 
 def test_missing_credentials(client: TestClient, session: Session, item: Item) -> None:
@@ -465,14 +490,23 @@ def test_item_exported_during_research_is_left_alone(
     assert (body["title"], body["price_runs"]) == (None, [])
 
 
-def test_interrupted_research_starts_again(
-    client: TestClient, session: Session, item: Item, fake: FakeClaude
+def test_the_local_worker_prices_boxes_without_sqs(
+    client: TestClient,
+    session: Session,
+    item: Item,
+    fake: FakeClaude,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    research_box(client, session, item)
-    item.research_state = ResearchState.RUNNING
-    session.commit()
+    monkeypatch.setattr(get_settings(), "queue_url", None)
+    monkeypatch.setattr(worker, "IDLE_SECONDS", 0.01)
+    queue.enqueue(session, item)
 
-    with TestClient(client.app):
-        body = finished(client, session, item)
+    async def until_priced() -> None:
+        running = asyncio.create_task(worker.run_worker())
+        while current(client, session, item)["research_state"] in ("waiting", "running"):
+            await asyncio.sleep(0.02)
+        running.cancel()
 
-    assert len(body["price_runs"]) == 2
+    asyncio.run(asyncio.wait_for(until_priced(), 5))
+
+    assert current(client, session, item)["market_price"] == "200.00"

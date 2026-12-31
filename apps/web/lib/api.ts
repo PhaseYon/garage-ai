@@ -1,4 +1,4 @@
-import type { Item } from "./types";
+import type { Item, UploadLink } from "./types";
 
 declare global {
   interface Window {
@@ -50,19 +50,26 @@ export async function request(path: string, init?: RequestInit): Promise<Respons
 }
 
 export async function api<T>(path: string, method = "GET", body?: object): Promise<T> {
-  const isForm = body instanceof FormData;
   const response = await request(path, {
     method,
-    headers: body && !isForm ? { "Content-Type": "application/json" } : undefined,
-    body: isForm ? body : body && JSON.stringify(body),
+    headers: body && { "Content-Type": "application/json" },
+    body: body && JSON.stringify(body),
   });
   return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
-export function uploadPhoto(itemId: string, photo: File): Promise<Item> {
+export async function upload(photo: File): Promise<string> {
+  const { id, url, fields } = await api<UploadLink>("/uploads", "POST");
   const form = new FormData();
+  Object.entries(fields).forEach(([name, value]) => form.append(name, value));
   form.append("file", photo);
-  return api<Item>(`/items/${itemId}/photos`, "POST", form);
+  const response = await fetch(url, { method: "POST", body: form }).catch(() => null);
+  if (!response?.ok) throw new Error("Couldn’t upload the photo. It can be up to 20 MB.");
+  return id;
+}
+
+export async function uploadPhoto(itemId: string, photo: File): Promise<Item> {
+  return api<Item>(`/items/${itemId}/photos`, "POST", { upload_id: await upload(photo) });
 }
 
 export function errorMessage(error: unknown): string {

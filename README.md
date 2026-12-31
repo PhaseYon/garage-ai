@@ -2,7 +2,7 @@
 
 Turns boxed items into eBay listings. Photograph the label, and Claude works out the product, finds the going price and writes the listing. You download one file and upload it to eBay.
 
-It runs on your computer. It never logs in to eBay or posts anything for you.
+It runs on your computer, or [online](#put-it-online). It never logs in to eBay or posts anything for you.
 
 ## Start it
 
@@ -83,7 +83,7 @@ Home lists every box, newest first, with its photo, name, price and category, an
 | 2. Check | Home | Look over the names, prices and categories. To change one, open it and press Edit |
 | 3. Export | Home | Press Export to download one file with every item that's ready. A box needs a title, category, brand, type, photo and price |
 | 4. Upload | [Seller Hub](https://www.ebay.com/sh/reports/uploads) | Upload the file, then check eBay's results for failed rows |
-| 5. Publish | [Scheduled listings](https://www.ebay.com/sh/lst/scheduled) | Delete anything wrong. The rest go live by themselves 24 hours after the export. Without [S3](#photos-for-ebay), the file makes [drafts](https://www.ebay.com/sh/lst/drafts) instead, and you add photos and publish there |
+| 5. Publish | [Scheduled listings](https://www.ebay.com/sh/lst/scheduled) | Delete anything wrong. The rest go live by themselves 24 hours after the export. On your computer, the file makes [drafts](https://www.ebay.com/sh/lst/drafts) instead, and you add photos and publish there |
 | 6. Track | Home | Open the item and mark it listed, sold and shipped |
 
 **Price** = the market price Claude decides from recent sales, minus your discount. The item page shows the reasoning and every listing behind it. The default discount is 20%. Change it in Settings (the gear), or per item.
@@ -98,15 +98,35 @@ Home lists every box, newest first, with its photo, name, price and category, an
 - Notes on the box, such as "don't sell", are ignored.
 - If Claude can't tell what it is, the app shows you the label and asks. Type the product, and pricing starts.
 - Don't open and re-save the file in Excel. It can change the file.
-- Upload a scheduled file within 24 hours. After that, its start time has passed and eBay rejects it.
+- Upload a scheduled file within 24 hours, before its start time passes.
 - A drafts file only accepts New or Used and has no photos. For open box and for parts, pick the condition on eBay.
 - An exported item can't be edited. If eBay rejects it, mark it rejected, edit it, then press Export it again.
 
-### Photos for eBay
+### Put it online
 
-eBay loads each photo from a public link, so exporting copies the photos of the closed boxes to Amazon S3. Labels are never copied. In `apps/api/.env`, set `S3_BUCKET`, `AWS_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. The key only needs `s3:PutObject` on `photos/*`, and the bucket must let anyone read `photos/*`.
+This gives you scheduled listings with photos, and a live camera on your phone. Nothing stays running between boxes. Lambda, SQS and Neon have free monthly allowances, and S3 charges for the photos you keep.
 
-Leave `S3_BUCKET` empty to make drafts without photos.
+1. [Turn on logins](#turn-on-logins).
+2. **Database:** create a project at [Neon](https://console.neon.tech/) in AWS US East 2 (Ohio). Press Connect, turn off connection pooling and copy the address.
+3. **Website:** [import the repo on Vercel](https://vercel.com/new) with `apps/web` as the root directory, and add `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`. It gives you the website's address. Nothing loads there until step 6.
+4. Put these in `apps/api/.env.production`, which git ignores. Everything else comes from `apps/api/.env`.
+
+   ```text
+   DATABASE_URL=the address from Neon
+   WEB_URL=https://your-site.vercel.app
+   S3_BUCKET=a new name nobody else uses
+   ```
+
+5. **AWS:** sign in, then deploy. Run the second line again after any change to the API.
+
+   ```bash
+   aws login --profile garage
+   ./infra/deploy.sh
+   ```
+
+6. In Vercel, set `API_URL` to the address it prints, then redeploy.
+
+`S3_BUCKET` belongs only in `.env.production`. On your computer, photos stay on disk and exports make drafts.
 
 ### Use it from your phone
 
@@ -143,9 +163,9 @@ uv run --with playwright python ../demo/click_through.py
 
 ## Your data
 
-- **Photos:** `apps/api/data/live-photos` for `live`, `apps/api/data/photos` for the website. Location data is removed.
-- **Everything else:** Postgres, in a Docker volume. `docker compose down -v` deletes it for good.
-- **Sent out:** when AI pricing is on, the label photos go to Anthropic, and the product name and condition go to Anthropic, SoldComps and CompsAPI. With S3 on, photos of the closed boxes become public when you export. If you add their keys, Grafana gets the pricing traces and Sentry gets errors.
+- **Photos:** `apps/api/data/live-photos` for `live`, `apps/api/data/photos` for the website, or S3 when online. Location data is removed. In S3, label photos are private and deleted after 30 days.
+- **Everything else:** Postgres, in a Docker volume or on Neon. `docker compose down -v` deletes the Docker one for good.
+- **Sent out:** when AI pricing is on, the label photos go to Anthropic, and the product name and condition go to Anthropic, SoldComps and CompsAPI. Online, anyone with the link can open a photo of a closed box, because eBay has to load it. If you add their keys, Grafana gets the pricing traces and Sentry gets errors.
 
 ## The code
 

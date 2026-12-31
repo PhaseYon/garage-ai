@@ -2,19 +2,13 @@ import csv
 import hashlib
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from pathlib import Path
-from typing import Any
 
-import boto3
 import pytest
-from botocore.exceptions import NoCredentialsError
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from garage_ebay.config import get_settings
 from garage_ebay.models import Condition, Export, Item, ItemStatus, Photo
-from garage_ebay.services import photos
 from garage_ebay.services.exports import (
     DRAFT_HEADER,
     LIVE_HEADER,
@@ -23,7 +17,7 @@ from garage_ebay.services.exports import (
     build_listings,
     one_line,
 )
-from tests.conftest import jpeg
+from tests.conftest import BUCKET, jpeg, upload
 
 DRAFT_SHA256 = "90a49da84a18c417ae4611430090267de890c566648fe9cfd3030fa255dec4b1"
 LIVE_SHA256 = "7bf2f22ce2f58f3ce30180cd553326c2387f7a75ac95d62a886bf1522078aeec"
@@ -133,28 +127,10 @@ def test_download_of_unknown_export_is_404(client: TestClient) -> None:
     assert client.get("/exports/00000000-0000-0000-0000-000000000000/file").status_code == 404
 
 
-class FakeS3:
-    def __init__(self, error: Exception | None = None) -> None:
-        self.error = error
-        self.uploads: list[dict[str, Any]] = []
-
-    def put_object(self, **upload: Any) -> None:
-        if self.error:
-            raise self.error
-        self.uploads.append(upload)
-
-
-def use_s3(monkeypatch: pytest.MonkeyPatch, error: Exception | None = None) -> FakeS3:
-    fake = FakeS3(error)
-    monkeypatch.setattr(get_settings(), "s3_bucket", "boxes")
-    monkeypatch.setattr(boto3, "client", lambda *_, **__: fake)
-    return fake
-
-
 def photo_item(client: TestClient, session: Session) -> Item:
     item = add_item(session, brand="HP", item_type="DDR4 SDRAM", description="16GB.")
     for _ in range(2):
-        client.post(f"/items/{item.id}/photos", files={"file": jpeg()})
+        client.post(f"/items/{item.id}/photos", json={"upload_id": upload(client, jpeg())})
     return item
 
 
@@ -163,22 +139,19 @@ def last_row(content: str) -> dict[str, str]:
     return {name: value for name, value in zip(columns, row, strict=True) if value}
 
 
+@pytest.mark.usefixtures("aws")
 def test_a_bucket_makes_scheduled_listings_with_photo_links(
-    client: TestClient, session: Session, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, session: Session
 ) -> None:
-    s3 = use_s3(monkeypatch)
     item = photo_item(client, session)
 
     created = client.post("/exports").json()
     export = session.get_one(Export, created["id"])
     row = last_row(export.content)
 
-    keys = [f"photos/{photo.id}.jpg" for photo in item.photos]
-    assert [(upload["Bucket"], upload["Key"]) for upload in s3.uploads] == [
-        ("boxes", key) for key in keys
-    ]
     assert row["PicURL"].split("|") == [
-        f"https://boxes.s3.us-east-1.amazonaws.com/{key}" for key in keys
+        f"https://{BUCKET}.s3.us-east-2.amazonaws.com/photos/{photo.id}.jpg"
+        for photo in item.photos
     ]
     assert export.starts_at
     assert timedelta(hours=23) < export.starts_at - datetime.now(UTC) <= timedelta(hours=24)
@@ -188,11 +161,7 @@ def test_a_bucket_makes_scheduled_listings_with_photo_links(
     assert "ebay-listings-" in download.headers["content-disposition"]
 
 
-def test_a_live_row_has_everything_ebay_requires(
-    session: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    use_s3(monkeypatch)
-    monkeypatch.setattr(photos, "photo_path", lambda _: Path(__file__))
+def test_a_live_row_has_everything_ebay_requires(session: Session) -> None:
     item = add_item(session, brand="HP", item_type="DDR4 SDRAM", photos=[Photo()])
 
     content = build_listings([item], START)
@@ -228,18 +197,3 @@ def test_a_live_row_has_everything_ebay_requires(
         "RefundOption": "MoneyBack",
         "ShippingCostPaidByOption": "Buyer",
     }
-
-
-def test_a_failed_photo_upload_exports_nothing(
-    client: TestClient, session: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    use_s3(monkeypatch, NoCredentialsError())
-    item = photo_item(client, session)
-
-    response = client.post("/exports")
-
-    assert response.status_code == 409
-    assert "S3" in response.json()["detail"]
-    session.refresh(item)
-    assert item.status == ItemStatus.READY
-    assert client.get("/exports").json() == []

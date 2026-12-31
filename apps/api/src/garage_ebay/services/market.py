@@ -9,8 +9,8 @@ from garage_ebay.models import Condition
 from garage_ebay.schemas import Comparable
 from garage_ebay.services.sites import Site, SiteUnavailableError
 
-SOLDCOMPS = Site("SoldComps", "https://api.sold-comps.com", per_minute=60, at_once=8)
-COMPSAPI = Site("CompsAPI", "https://api.compsapi.com", per_minute=10, at_once=8)
+SOLDCOMPS = Site("SoldComps", "https://api.sold-comps.com", per_minute=60)
+COMPSAPI = Site("CompsAPI", "https://api.compsapi.com", per_minute=10)
 
 RECENT_COUNT = 120
 OLDER_COUNT = 50

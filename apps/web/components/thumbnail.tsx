@@ -6,7 +6,7 @@ export function Thumbnail({ item: { photos } }: { item: Item }) {
     <span className="size-14 shrink-0 overflow-hidden rounded-lg bg-fill">
       {photos[0] && (
         <Image
-          src={`/api/photos/${photos[0].id}`}
+          src={photos[0].url}
           alt=""
           width={56}
           height={56}

@@ -83,7 +83,7 @@ export default function ExportsPage() {
               Seller Hub uploads
             </OutsideLink>
             . Don&apos;t open and re-save it in Excel first, because that can change the file.
-            {startsAt && ` Upload it before ${showTime(startsAt)}, or eBay will reject it.`}
+            {startsAt && ` Upload it before ${showTime(startsAt)}, when the listings are set to go live.`}
           </li>
           {startsAt ? (
             <li>

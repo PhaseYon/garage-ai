@@ -128,7 +128,7 @@ def check_scanning(app: Frame) -> None:
         take_photo(app, "Photograph another label")
         with app.page.expect_response("**/scan") as scanned:
             next_photo(app)
-        assert scanned.value.json()["label_count"] == 2
+        assert len(scanned.value.json()["labels"]) == 2
     with step(app, "research starts before the photo of the closed box"):
         see(app.page.main_frame, "Reading the label")
         see(app, "Photograph the closed box")

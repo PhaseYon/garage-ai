@@ -1,6 +1,7 @@
 import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from functools import lru_cache
 
 import sentry_sdk
 from opentelemetry import trace
@@ -55,6 +56,7 @@ class PostgresExporter(SpanExporter):
         return SpanExportResult.SUCCESS
 
 
+@lru_cache
 def start_monitoring() -> None:
     settings = get_settings()
     provider.add_span_processor(BatchSpanProcessor(PostgresExporter()))
@@ -77,3 +79,8 @@ def start_monitoring() -> None:
                 "stack_frame_variables": False,
             },
         )
+
+
+def flush_monitoring() -> None:
+    provider.force_flush()
+    sentry_sdk.flush()

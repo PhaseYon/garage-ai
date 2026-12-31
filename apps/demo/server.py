@@ -27,11 +27,11 @@ from starlette.middleware.base import RequestResponseEndpoint
 from garage_ebay.config import get_settings
 from garage_ebay.db import get_engine
 from garage_ebay.main import app as api
-from garage_ebay.main import lifespan
 from garage_ebay.models import Condition
 from garage_ebay.schemas import Comparable
 from garage_ebay.services import exports, research
 from garage_ebay.services.claude import Label, Listing, PriceDecision, ResearchError
+from garage_ebay.worker import run_worker
 
 STATIC = Path(__file__).parent / "static"
 BOXES: dict[str, dict[str, Any]] = {
@@ -59,8 +59,7 @@ settings.photo_dir = Path(__file__).parent / "data/photos"
 settings.anthropic_api_key = settings.soldcomps_api_key = settings.compsapi_api_key = None
 settings.sentry_dsn = settings.otel_exporter_otlp_endpoint = None
 settings.auth = "local"
-settings.s3_bucket = "garage-ebay-test-app"
-settings.aws_access_key_id = settings.aws_secret_access_key = None
+settings.s3_bucket = settings.queue_url = None
 
 
 def sample_box(title: str) -> dict[str, Any]:
@@ -188,7 +187,15 @@ patch.multiple(
     decide_price=pretend_price,
 ).start()
 
-patch.multiple(exports, publish_photos=lambda _: None, LIVE_ACTION="TestApp").start()
+patch.multiple(exports, goes_live=lambda: True, LIVE_ACTION="TestApp").start()
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    worker = asyncio.create_task(run_worker())
+    yield
+    worker.cancel()
+
 
 app = FastAPI(lifespan=lifespan, openapi_url=None)
 app.mount("/api", api)

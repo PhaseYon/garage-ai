@@ -20,11 +20,11 @@ export function ItemPhotos({ item, onChange }: ItemProps) {
     <div className="grid justify-items-start gap-4">
       {item.photos.length > 0 && (
         <ul className="grid w-full grid-cols-3 gap-4">
-          {item.photos.map(({ id }, index) => (
+          {item.photos.map(({ id, url }, index) => (
             <li key={id} className="grid">
-              <a href={`/api/photos/${id}`} target="_blank" rel="noopener noreferrer">
+              <a href={url} target="_blank" rel="noopener noreferrer">
                 <Image
-                  src={`/api/photos/${id}`}
+                  src={url}
                   alt={`Photo ${index + 1}`}
                   width={320}
                   height={320}

@@ -10,7 +10,7 @@ from evals.judge import LISTING_PROMPT, ListingVerdict
 from evals.prices import is_fair, price_once, report
 from garage_ebay.config import get_settings
 from garage_ebay.models import Condition
-from garage_ebay.services import claude, market
+from garage_ebay.services import claude, market, sites
 from garage_ebay.services.categories import match_category
 from garage_ebay.services.claude import write_listing
 
@@ -48,6 +48,7 @@ def mocked_sales(case: dict[str, Any]) -> Iterator[None]:
     with (
         patch.object(market.SOLDCOMPS, "client", mock),
         patch.object(get_settings(), "soldcomps_api_key", "mock"),
+        patch.object(sites, "take_turn", lambda *_: 0),
     ):
         yield
 

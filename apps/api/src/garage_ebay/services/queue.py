@@ -1,76 +1,115 @@
-import asyncio
 import logging
+import math
 import uuid
-from collections.abc import Awaitable, Callable
-from datetime import datetime
+from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
+from functools import lru_cache
+from typing import Any
 
-from sqlalchemy import func, select, update
+import boto3
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from garage_ebay.db import in_session
+from garage_ebay.config import get_settings
 from garage_ebay.models import Item, ResearchState
+from garage_ebay.services.items import (
+    RESEARCHING,
+    ItemRuleError,
+    get_preferences,
+    lock_editable,
+    refresh_draft_status,
+)
 
-BOXES_AT_ONCE = 8
-IDLE_SECONDS = 1
+BOXES_AT_ONCE = 4
+LONGEST_RUN = timedelta(minutes=5)
+SQS_DELAY_SECONDS = 1, 900
 MAX_TRIES = 3
 FAILURES_BEFORE_ALARM = 3
 TOO_BUSY = "Claude or a lookup site stayed too busy."
+KEPT_STOPPING = "The research stopped partway 3 times."
+FINISHED = {ResearchState.READY, ResearchState.LOW_CONFIDENCE, ResearchState.FAILED}
 
 logger = logging.getLogger(__name__)
-failures_in_a_row: list[str] = []
 
 
-async def run_queue(work: Callable[[uuid.UUID], Awaitable[None]]) -> None:
-    slots = asyncio.Semaphore(BOXES_AT_ONCE)
-
-    async def work_on(item_id: uuid.UUID) -> None:
-        try:
-            await work(item_id)
-        except Exception:
-            logger.exception("Couldn't save the research for item %s", item_id)
-        finally:
-            slots.release()
-
-    async with asyncio.TaskGroup() as boxes:
-        while True:
-            await slots.acquire()
-            while (item_id := await _next_or_none()) is None:
-                await asyncio.sleep(IDLE_SECONDS)
-            boxes.create_task(work_on(item_id))
+@lru_cache
+def sqs_client() -> Any:
+    return boto3.client("sqs", region_name=get_settings().aws_region)
 
 
-async def _next_or_none() -> uuid.UUID | None:
-    try:
-        return await in_session(claim_next)
-    except Exception:
-        logger.exception("Couldn't read the queue")
-        return None
-
-
-def claim_next(session: Session) -> uuid.UUID | None:
-    item = session.scalar(
-        select(Item)
-        .where(Item.research_state == ResearchState.WAITING, Item.research_at <= func.now())
-        .order_by(Item.research_at)
-        .limit(1)
-        .with_for_update(skip_locked=True)
+def send(item: Item, start_at: datetime) -> None:
+    queue_url = get_settings().queue_url
+    if not queue_url:
+        return
+    shortest, longest = SQS_DELAY_SECONDS
+    wait = math.ceil((start_at - datetime.now(UTC)).total_seconds())
+    sqs_client().send_message(
+        QueueUrl=queue_url,
+        MessageBody=str(item.id),
+        DelaySeconds=min(max(wait, shortest), longest),
     )
-    if item is None:
-        return None
+
+
+def enqueue(session: Session, item: Item, start_at: datetime | None = None) -> None:
+    item.research_state = ResearchState.WAITING
+    item.research_at = start_at or datetime.now(UTC)
+    refresh_draft_status(item, get_preferences(session))
+    session.flush()
+    send(item, item.research_at)
+    session.commit()
+
+
+def name_product(session: Session, item: Item, product_name: str) -> None:
+    lock_editable(session, item)
+    if item.research_state is ResearchState.RUNNING:
+        raise ItemRuleError("This item is already being researched.")
+    if item.price_runs:
+        raise ItemRuleError("This item already has a price. Edit it instead.")
+    item.product_name = product_name
+    item.label_read = True
+    item.research_findings = None
+    item.research_error = None
+    item.research_tries = 0
+    enqueue(session, item)
+
+
+def claim(session: Session, item_id: uuid.UUID) -> bool:
+    item = session.get_one(Item, item_id, with_for_update=True)
+    if item.research_state not in RESEARCHING:
+        return False
+    now = datetime.now(UTC)
+    if item.research_at and item.research_at > now:
+        send(item, item.research_at)
+        return False
+    if item.research_tries >= MAX_TRIES:
+        mark_failed(session, item_id, KEPT_STOPPING)
+        return False
     item.research_state = ResearchState.RUNNING
     item.research_tries += 1
-    item_id = item.id
+    item.research_at = now + LONGEST_RUN
     session.commit()
-    return item_id
+    return True
+
+
+def due_boxes(session: Session) -> Sequence[uuid.UUID]:
+    running = session.scalar(
+        select(func.count()).where(
+            Item.research_state == ResearchState.RUNNING, Item.research_at > func.now()
+        )
+    )
+    return session.scalars(
+        select(Item.id)
+        .where(Item.research_state.in_(RESEARCHING), Item.research_at <= func.now())
+        .order_by(Item.research_at)
+        .limit(max(BOXES_AT_ONCE - (running or 0), 0))
+    ).all()
 
 
 def put_back(session: Session, item_id: uuid.UUID, until: datetime) -> None:
     item = session.get_one(Item, item_id, with_for_update=True)
     if item.research_tries >= MAX_TRIES:
         return mark_failed(session, item_id, TOO_BUSY)
-    item.research_state = ResearchState.WAITING
-    item.research_at = until
-    session.commit()
+    enqueue(session, item, until)
 
 
 def mark_failed(session: Session, item_id: uuid.UUID, message: str) -> None:
@@ -78,12 +117,11 @@ def mark_failed(session: Session, item_id: uuid.UUID, message: str) -> None:
     item.research_state = ResearchState.FAILED
     item.research_error = message
     session.commit()
-    failures_in_a_row.append(message)
-    if len(failures_in_a_row) % FAILURES_BEFORE_ALARM == 0:
-        logger.error("%s boxes failed in a row. Latest: %s", len(failures_in_a_row), message)
-
-
-def requeue_interrupted(session: Session) -> None:
-    interrupted = update(Item).where(Item.research_state == ResearchState.RUNNING)
-    session.execute(interrupted.values(research_state=ResearchState.WAITING))
-    session.commit()
+    latest = session.scalars(
+        select(Item.research_state)
+        .where(Item.research_state.in_(FINISHED))
+        .order_by(Item.research_at.desc())
+        .limit(FAILURES_BEFORE_ALARM)
+    ).all()
+    if latest.count(ResearchState.FAILED) == FAILURES_BEFORE_ALARM:
+        logger.error("%s boxes failed in a row. Latest: %s", FAILURES_BEFORE_ALARM, message)

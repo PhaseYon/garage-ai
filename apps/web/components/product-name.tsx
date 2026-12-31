@@ -41,6 +41,7 @@ export function NameForm({
 
 export function ProductName({ item, onChange }: ItemProps) {
   const { busy, error, run } = useAction();
+  const [labels] = useState(item.labels ?? []);
 
   const findPrice = (product_name: string) =>
     run(async () => onChange(await api<Item>(`/items/${item.id}/research`, "POST", { product_name })));
@@ -52,10 +53,10 @@ export function ProductName({ item, onChange }: ItemProps) {
           ? "Couldn’t identify this box. What’s the product?"
           : "Don’t want to wait? Type the product yourself."}
       </p>
-      {Array.from({ length: needsName(item) ? (item.label_count ?? 0) : 0 }, (_, number) => (
+      {(needsName(item) ? labels : []).map((label, number) => (
         <Image
           key={number}
-          src={`/api/items/${item.id}/labels/${number}`}
+          src={label}
           alt="Label"
           width={384}
           height={384}

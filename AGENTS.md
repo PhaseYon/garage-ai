@@ -1,6 +1,6 @@
 # garage-ebay
 
-Photograph a box's label, get a price and a listing, export one CSV for eBay Seller Hub. One shared garage: the owner is the admin and invites people. Runs locally.
+Photograph a box's label, get a price and a listing, export one CSV for eBay Seller Hub. One shared garage: the owner is the admin and invites people. Runs on one computer, or on Vercel, AWS Lambda and Neon.
 
 ## Rules
 
@@ -10,14 +10,17 @@ Photograph a box's label, get a price and a listing, export one CSV for eBay Sel
 - **Claude judges, Python calculates.** Haiku reads the label, writes the listing with its brand and type, marks bad matches by row number and decides the market price. Sonnet is only the judge in the evals. Python counts sales and works out discounts and fees in `services/pricing.py`.
 - **Respect every site's limits.** Outside lookups go through `services/sites.py`, and "too many requests" never means "not found".
 - **The owner is in charge.** Any item can be edited until it's exported, and only the owner exports. With an S3 bucket set, exports are scheduled to go live 24 hours later, so they can delete a bad one first. Without one, the file only makes drafts. Show their payout, but never warn about or block a low one.
+- **Labels stay private.** In S3, only `photos/` is public, and only cleaned photos of closed boxes go there.
 - **The API decides who can do what.** Every router goes through `check_access`. Never rely on the web app hiding a button.
-- Secrets live in `apps/api/.env` and are never committed or printed.
+- **Only the owner deploys.** Never create, change or delete anything on AWS, Neon or Vercel without their yes.
+- Secrets live in `apps/api/.env` and `apps/api/.env.production` and are never committed or printed.
 
 ## Layout
 
 - `apps/api`: FastAPI, SQLAlchemy, Postgres. Routes handle HTTP, services hold the rules, `schemas.py` is the API contract.
 - `apps/web`: Next.js. Calls the API through `/api/*`.
 - `apps/demo`: test app with made-up boxes and its own database. Reset and other test tools go here, never in the real app.
+- `infra`: `aws.yaml` lists everything on AWS, and `deploy.sh` puts it there.
 
 ## Checks
 
@@ -26,6 +29,8 @@ From `apps/api`: `uv run ruff check . ../demo && uv run ruff format --check . ..
 From `apps/web`: `pnpm lint && pnpm typecheck && NEXT_PUBLIC_AUTH=local pnpm build`
 
 GitHub runs these same checks on every push, in `.github/workflows/ci.yml`. If you change a command here, change it there too.
+
+After changing `infra/aws.yaml`: `uvx cfn-lint infra/aws.yaml`
 
 After changing a screen, restart the test app, then from `apps/api`: `uv run --with playwright python ../demo/click_through.py`. It clicks through the whole app in about a minute and **deletes the test app's boxes**. The first time, run `uv run --with playwright playwright install firefox`.
 

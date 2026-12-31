@@ -8,7 +8,6 @@ from datetime import date
 from decimal import Decimal
 
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from garage_ebay.db import in_session
@@ -27,9 +26,7 @@ from garage_ebay.services.claude import (
 )
 from garage_ebay.services.items import (
     EDITABLE_STATUSES,
-    ItemRuleError,
     get_preferences,
-    lock_editable,
     refresh_draft_status,
 )
 from garage_ebay.services.market import (
@@ -38,9 +35,9 @@ from garage_ebay.services.market import (
     recent_sales,
     to_comparables,
 )
-from garage_ebay.services.photos import label_paths
+from garage_ebay.services.photos import read_labels
 from garage_ebay.services.pricing import RECENT, enough_sales, to_cents
-from garage_ebay.services.queue import failures_in_a_row, mark_failed, put_back
+from garage_ebay.services.queue import claim, mark_failed, put_back
 from garage_ebay.services.sites import SiteBusyError, SiteUnavailableError
 from garage_ebay.tracing import tracer
 
@@ -56,24 +53,9 @@ class Box:
     findings: Findings | None
 
 
-def name_product(session: Session, item: Item, product_name: str) -> None:
-    lock_editable(session, item)
-    if item.research_state is ResearchState.RUNNING:
-        raise ItemRuleError("This item is already being researched.")
-    if item.price_runs:
-        raise ItemRuleError("This item already has a price. Edit it instead.")
-    item.product_name = product_name
-    item.label_read = True
-    item.research_findings = None
-    item.research_error = None
-    item.research_tries = 0
-    item.research_at = func.now()
-    item.research_state = ResearchState.WAITING
-    refresh_draft_status(item, get_preferences(session))
-    session.commit()
-
-
-async def run_research(item_id: uuid.UUID) -> None:
+async def price_box(item_id: uuid.UUID) -> None:
+    if not await in_session(claim, item_id):
+        return
     try:
         with tracer.start_as_current_span("research", attributes={"item_id": str(item_id)}):
             await research_box(item_id)
@@ -165,9 +147,8 @@ def good_sales(comparables: list[Comparable]) -> list[date]:
 
 
 def unread_labels(session: Session, item_id: uuid.UUID) -> list[bytes]:
-    if session.get_one(Item, item_id).label_read:
-        return []
-    return [path.read_bytes() for path in label_paths(item_id)]
+    item = session.get_one(Item, item_id)
+    return [] if item.label_read else read_labels(item)
 
 
 def save_label(session: Session, item_id: uuid.UUID, label: Label) -> None:
@@ -240,7 +221,6 @@ def save_price(
     if not price:
         item.research_state = ResearchState.FAILED
         item.research_error = NO_PRICE
-    failures_in_a_row.clear()
     refresh_draft_status(item, get_preferences(session))
     session.commit()
 

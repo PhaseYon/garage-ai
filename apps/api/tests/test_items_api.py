@@ -9,49 +9,50 @@ from sqlalchemy.orm import Session
 
 from garage_ebay.config import get_settings
 from garage_ebay.models import Item, ItemStatus, Photo
-from tests.conftest import jpeg
+from tests.conftest import jpeg, upload
 
 
 def scan(client: TestClient) -> dict[str, object]:
-    response = client.post("/items/scan", files={"label": jpeg()})
+    response = client.post("/items/scan", json={"labels": [upload(client, jpeg())]})
     assert response.status_code == 201, response.text
     body: dict[str, object] = response.json()
     return body
 
 
 def test_scan_saves_every_label_apart_from_the_photos(client: TestClient) -> None:
-    files = [("label", jpeg(3000, 1000)), ("label", jpeg())]
-    item = client.post("/items/scan", files=files).json()
+    labels = [upload(client, jpeg(3000, 1000)), upload(client, jpeg())]
+    item = client.post("/items/scan", json={"labels": labels}).json()
 
     assert (item["status"], item["research_state"], item["condition"]) == (
         "scanned",
         "waiting",
         "new",
     )
-    assert (item["label_count"], item["photos"]) == (2, [])
-    label = Image.open(io.BytesIO(client.get(f"/items/{item['id']}/labels/0").content))
+    assert (len(item["labels"]), item["photos"]) == (2, [])
+    label = Image.open(io.BytesIO(client.get(item["labels"][0].removeprefix("/api")).content))
     assert label.size == (2576, 859)
-    assert client.get(f"/items/{item['id']}/labels/2").status_code == 404
     assert client.get(f"/items/{item['id']}").json() == item
 
 
 def test_a_box_takes_up_to_five_labels(client: TestClient) -> None:
-    assert client.post("/items/scan", files=[("label", jpeg())] * 5).status_code == 201
-    assert client.post("/items/scan", files=[("label", jpeg())] * 6).status_code == 422
+    labels = [upload(client, jpeg()) for _ in range(6)]
+
+    assert client.post("/items/scan", json={"labels": labels}).status_code == 422
+    assert client.post("/items/scan", json={"labels": labels[:5]}).status_code == 201
 
 
 @pytest.mark.parametrize("fields", [{}, {"product_name": "  "}, {"product_name": "x" * 201}])
 def test_a_box_needs_a_label_or_a_name(client: TestClient, fields: dict[str, str]) -> None:
-    assert client.post("/items/scan", data=fields).status_code == 422
+    assert client.post("/items/scan", json=fields).status_code == 422
     assert client.get("/items").json() == []
 
 
 def test_an_unreadable_label_saves_nothing(client: TestClient, session: Session) -> None:
-    files = [("label", jpeg()), ("label", b"not an image")]
+    labels = [upload(client, jpeg()), upload(client, b"not an image")]
 
-    assert client.post("/items/scan", files=files).status_code == 422
+    assert client.post("/items/scan", json={"labels": labels}).status_code == 422
     assert session.scalar(select(func.count()).select_from(Item)) == 0
-    assert not get_settings().photo_dir.exists()
+    assert not (get_settings().photo_dir / "labels").exists()
 
 
 def test_get_unknown_item_is_404(client: TestClient) -> None:
@@ -103,7 +104,7 @@ def test_a_box_is_ready_once_it_has_everything(client: TestClient, session: Sess
         assert client.patch(url, json={detail: kept}).json()["status"] == "ready"
     photo = client.get(url).json()["photos"][0]["id"]
     assert client.delete(f"/photos/{photo}").json()["status"] == "scanned"
-    added = client.post(f"{url}/photos", files={"file": jpeg()}).json()
+    added = client.post(f"{url}/photos", json={"upload_id": upload(client, jpeg())}).json()
     assert added["status"] == "ready"
     assert client.patch(url, json={"category_id": None}).json()["status"] == "scanned"
     ready = client.patch(url, json={"category_id": "112529"}).json()

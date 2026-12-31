@@ -32,7 +32,7 @@ export interface PriceRun {
 }
 
 export interface Item {
-  label_count?: number;
+  labels?: string[];
   id: string;
   sku: string;
   status: Status;
@@ -52,7 +52,7 @@ export interface Item {
   final_price: string | null;
   price: string | null;
   payout: string | null;
-  photos: { id: string }[];
+  photos: { id: string; url: string }[];
   price_runs?: PriceRun[];
   created_at: string;
 }
@@ -60,6 +60,12 @@ export interface Item {
 export interface ItemProps {
   item: Item;
   onChange: (item: Item) => void;
+}
+
+export interface UploadLink {
+  id: string;
+  url: string;
+  fields: Record<string, string>;
 }
 
 export interface Category {

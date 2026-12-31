@@ -1,15 +1,17 @@
 import asyncio
 import logging
-import time
-from collections import deque
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
 
+from garage_ebay.db import in_session
+from garage_ebay.models import SiteLimit
 from garage_ebay.tracing import tracer
 
-WINDOW_SECONDS = 61
+WINDOW = timedelta(seconds=61)
 MONTHLY_LIMIT_CODES = {"quota_exceeded", "quota_reached"}
 
 logger = logging.getLogger(__name__)
@@ -28,32 +30,55 @@ class SiteUnavailableError(SiteError):
     pass
 
 
+def lock_limit(session: Session, site: str) -> SiteLimit:
+    session.execute(insert(SiteLimit).values(site=site).on_conflict_do_nothing())
+    return session.get_one(SiteLimit, site, with_for_update=True)
+
+
+def take_turn(session: Session, site: str, per_minute: int) -> float:
+    limit = lock_limit(session, site)
+    now = datetime.now(UTC)
+    if limit.paused_until and limit.paused_until > now:
+        kind = SiteUnavailableError if limit.month_used_up else SiteBusyError
+        raise kind(limit.paused_until)
+    recent = [sent for sent in limit.sent_at if sent > now - WINDOW]
+    if len(recent) >= per_minute:
+        return (recent[0] + WINDOW - now).total_seconds()
+    limit.sent_at = [*recent, now]
+    session.commit()
+    return 0
+
+
+def pause(session: Session, site: str, error: SiteError) -> None:
+    limit = lock_limit(session, site)
+    limit.paused_until = error.until
+    limit.month_used_up = isinstance(error, SiteUnavailableError)
+    session.commit()
+
+
 class Site:
-    def __init__(self, name: str, url: str, *, per_minute: int, at_once: int) -> None:
+    def __init__(self, name: str, url: str, *, per_minute: int) -> None:
         self.name = name
         self.client = httpx.AsyncClient(base_url=url, timeout=60)
         self._per_minute = per_minute
-        self._sent: deque[float] = deque()
-        self._line = asyncio.Lock()
-        self._slots = asyncio.Semaphore(at_once)
-        self._pause: SiteError | None = None
 
     async def get(
         self, path: str, headers: dict[str, str] | None = None, **params: str | int
     ) -> httpx.Response:
-        async with self._slots:
-            await self._wait_for_turn()
-            with tracer.start_as_current_span(self.name, attributes=dict(params)) as span:
-                try:
-                    response = await self.client.get(path, headers=headers, params=params)
-                except httpx.HTTPError as error:
-                    logger.warning("%s can't be reached: %r", self.name, error)
-                    raise SiteUnavailableError from error
-                span.set_attribute("status", response.status_code)
+        while wait := await in_session(take_turn, self.name, self._per_minute):
+            await asyncio.sleep(wait)
+        with tracer.start_as_current_span(self.name, attributes=dict(params)) as span:
+            try:
+                response = await self.client.get(path, headers=headers, params=params)
+            except httpx.HTTPError as error:
+                logger.warning("%s can't be reached: %r", self.name, error)
+                raise SiteUnavailableError from error
+            span.set_attribute("status", response.status_code)
         if response.status_code == httpx.codes.TOO_MANY_REQUESTS:
-            self._pause = _limit_reached(response)
-            logger.warning("%s is paused until %s", self.name, self._pause.until)
-            raise self._pause
+            limit = _limit_reached(response)
+            await in_session(pause, self.name, limit)
+            logger.warning("%s is paused until %s", self.name, limit.until)
+            raise limit
         return response
 
     async def get_json(self, path: str, headers: dict[str, str], **params: str | int) -> Any:
@@ -62,19 +87,6 @@ class Site:
             logger.warning("%s answered with status %s", self.name, response.status_code)
             raise SiteUnavailableError
         return _body(response)
-
-    async def _wait_for_turn(self) -> None:
-        async with self._line:
-            while True:
-                if self._pause and self._pause.until > datetime.now(UTC):
-                    raise type(self._pause)(self._pause.until)
-                now = time.monotonic()
-                while self._sent and self._sent[0] <= now - WINDOW_SECONDS:
-                    self._sent.popleft()
-                if len(self._sent) < self._per_minute:
-                    self._sent.append(now)
-                    return
-                await asyncio.sleep(self._sent[0] + WINDOW_SECONDS - now)
 
 
 def _limit_reached(response: httpx.Response) -> SiteError:

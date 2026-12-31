@@ -2,7 +2,7 @@ from fastapi import APIRouter
 
 from garage_ebay.routes.deps import ItemDep, SessionDep, read_item
 from garage_ebay.schemas import ItemRead, ResearchRequest
-from garage_ebay.services.research import name_product
+from garage_ebay.services.queue import name_product
 
 router = APIRouter(tags=["research"])
 

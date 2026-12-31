@@ -1,0 +1,118 @@
+Transform: AWS::Serverless-2016-10-31
+
+Parameters:
+  ImageUri: { Type: String }
+  S3BUCKET: { Type: String }
+  WEBURL: { Type: String }
+  OWNEREMAIL: { Type: String }
+  CLERKISSUER: { Type: String }
+  DATABASEURL: { Type: String, NoEcho: true }
+  ANTHROPICAPIKEY: { Type: String, NoEcho: true }
+  SOLDCOMPSAPIKEY: { Type: String, NoEcho: true }
+  COMPSAPIAPIKEY: { Type: String, NoEcho: true }
+  SENTRYDSN: { Type: String, NoEcho: true }
+  OTELEXPORTEROTLPENDPOINT: { Type: String }
+  OTELEXPORTEROTLPHEADERS: { Type: String, NoEcho: true }
+
+Globals:
+  Function:
+    MemorySize: 1024
+    LoggingConfig:
+      LogGroup: !Ref Logs
+    Environment:
+      Variables:
+        S3_BUCKET: !Ref Photos
+        QUEUE_URL: !Ref Boxes
+        WEB_URL: !Ref WEBURL
+        OWNER_EMAIL: !Ref OWNEREMAIL
+        CLERK_ISSUER: !Ref CLERKISSUER
+        DATABASE_URL: !Ref DATABASEURL
+        ANTHROPIC_API_KEY: !Ref ANTHROPICAPIKEY
+        SOLDCOMPS_API_KEY: !Ref SOLDCOMPSAPIKEY
+        COMPSAPI_API_KEY: !Ref COMPSAPIAPIKEY
+        SENTRY_DSN: !Ref SENTRYDSN
+        OTEL_EXPORTER_OTLP_ENDPOINT: !Ref OTELEXPORTEROTLPENDPOINT
+        OTEL_EXPORTER_OTLP_HEADERS: !Ref OTELEXPORTEROTLPHEADERS
+
+Resources:
+  Api:
+    Type: AWS::Serverless::Function
+    Properties:
+      PackageType: Image
+      ImageUri: !Ref ImageUri
+      ImageConfig:
+        Command: [garage_ebay.lambdas.api.handler]
+      Timeout: 30
+      FunctionUrlConfig:
+        AuthType: NONE
+      Policies:
+        - S3CrudPolicy: { BucketName: !Ref S3BUCKET }
+        - SQSSendMessagePolicy: { QueueName: !GetAtt Boxes.QueueName }
+
+  Pricing:
+    Type: AWS::Serverless::Function
+    Properties:
+      PackageType: Image
+      ImageUri: !Ref ImageUri
+      ImageConfig:
+        Command: [garage_ebay.lambdas.pricing.handler]
+      Timeout: 300
+      Policies:
+        - S3ReadPolicy: { BucketName: !Ref S3BUCKET }
+        - SQSSendMessagePolicy: { QueueName: !GetAtt Boxes.QueueName }
+      Events:
+        Box:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt Boxes.Arn
+            BatchSize: 1
+            ScalingConfig:
+              MaximumConcurrency: 4
+
+  Boxes:
+    Type: AWS::SQS::Queue
+    Properties:
+      VisibilityTimeout: 360
+      MessageRetentionPeriod: 86400
+
+  Photos:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Ref S3BUCKET
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: false
+        RestrictPublicBuckets: false
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins: [!Ref WEBURL]
+            AllowedMethods: [POST]
+            AllowedHeaders: ["*"]
+      LifecycleConfiguration:
+        Rules:
+          - { Id: unused-uploads, Prefix: uploads/, Status: Enabled, ExpirationInDays: 1 }
+          - { Id: old-labels, Prefix: labels/, Status: Enabled, ExpirationInDays: 30 }
+
+  PublicPhotos:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Photos
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: "*"
+            Action: s3:GetObject
+            Resource: !Sub "${Photos.Arn}/photos/*"
+
+  Logs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 30
+
+Outputs:
+  ApiUrl:
+    Value: !GetAtt ApiUrl.FunctionUrl

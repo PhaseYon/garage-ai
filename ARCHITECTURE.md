@@ -1,13 +1,26 @@
 # How the code fits together
 
 ```text
-browser ──> apps/web (Next.js, :3000) ──/api──> apps/api (FastAPI, :8000) ──> Postgres
-                                                      │
-                                                      ├──> photos on disk
-                                                      └──> SoldComps, CompsAPI, Claude
+phone ──> web app (Vercel) ──/api──> API Lambda (FastAPI) ──────> Postgres (Neon)
+  │                                       │                            ▲
+  │                                       │ box id                     │ listing, price
+  │                                       ▼                            │
+  │                                  SQS queue ──> pricing Lambda ─────┤
+  │                                                     │              │
+  └── photos ──> S3 <────────── reads the label ────────┘              │
+                                                        └──> Claude, SoldComps, CompsAPI
 ```
 
-The browser only talks to the web app, which passes `/api/*` on to the API. All rules and prices live in the API; the web app only displays them.
+The web app passes `/api/*` on to the API. All rules and prices live in the API; the web app only displays them. Photos skip both and go straight to S3.
+
+The two Lambdas are the same code and the same Docker image, started from different files:
+
+| | Woken by | Does | Time limit |
+| --- | --- | --- | --- |
+| `lambdas/api.py` | A web request | Logins, boxes, edits, exports and upload links | 30 seconds |
+| `lambdas/pricing.py` | A message in SQS | Reads the label, writes the listing and finds the price | 5 minutes |
+
+**On one computer** the same code runs without AWS: `./start.sh` starts the API and `worker.py`, which looks for waiting boxes in Postgres every second. Photos are files on disk.
 
 ## An item's life
 
@@ -34,13 +47,15 @@ scanned → ready → exported → listed → sold → shipped
 | When an item is ready, allowed status moves | `services/items.py` |
 | What Haiku is told | `services/claude.py` |
 | The research steps | `services/research.py` |
-| The queue and its retries | `services/queue.py` |
+| The queue and its retries | `services/queue.py`, and `worker.py` for one computer |
 | Sold-price lookups | `services/market.py` |
 | Request limits for each site | `services/sites.py` |
 | The label, price and listing tests, and their cases | `evals/` |
 | The eBay file | `services/exports.py` |
 | Category search | `services/categories.py` |
-| Photo cleaning and storage | `services/photos.py` |
+| Photo cleaning | `services/photos.py` |
+| Where photos are kept, and upload links | `services/storage.py` |
+| What runs on AWS, its limits and permissions | `infra/aws.yaml` |
 | Who can do what | `routes/access.py`, `services/auth.py` |
 | Traces and error reports | `tracing.py` |
 | Tables | `models.py` |
@@ -70,9 +85,15 @@ scanned → ready → exported → listed → sold → shipped
 
 ## What happens when you scan a box
 
-Every box waits in a queue, which is just the `items` table: `research_state` is `waiting` and `research_at` says when to start. One worker in the API takes the oldest waiting box and works on up to 8 at once, all async.
+1. The phone asks the API for an upload link, sends the label photo straight to S3, then tells the API it's there.
+2. The API shrinks the photo, removes its location data and moves it to `labels/`. It saves the box in Postgres with `research_state` set to `waiting`, and sends the box's id to SQS.
+3. SQS wakes the pricing Lambda, which does the steps below. Up to 4 boxes are priced at once, each in its own copy.
 
-1. **Scan:** `services/research.py` sends up to 5 label photos to Haiku in one call, which returns the product and its condition. This starts before the photo of the closed box is taken. It can search the web for a part number. If it can't tell, the app asks you and waits. A name typed on the Scan page skips this step.
+The photo of the closed box takes the same route into `photos/`, but nothing is priced from it.
+
+**Pricing a box**
+
+1. **Label:** `services/research.py` sends up to 5 label photos to Haiku in one call, which returns the product and its condition. This starts before the photo of the closed box is taken. It can search the web for a part number. If it can't tell, the app asks you and waits. A name typed on the Scan page skips this step.
 2. **Listing:** Haiku reads the product name and writes the title, description and category, and picks search words. This is saved straight away.
 3. **Sales:** SoldComps returns recent sales, and Haiku marks the bad matches by row number.
 4. **Price:** with at least 3 good sales in 60 days, Haiku decides the market price, explains it and says if it's confident.
@@ -88,11 +109,13 @@ Home and the item page refresh every 5 seconds and show the result. With fewer t
 
 | Problem | What happens |
 | --- | --- |
-| A site's limit for the minute is used up | The next request waits its turn |
-| A site still says "too many requests" | The box waits until the site allows more. After 3 tries it's marked failed |
+| A site's limit for the minute is used up | The next request waits its turn. The counters are in Postgres, so every Lambda shares them |
+| A site still says "too many requests" | The box goes back in the queue until the site allows more. After 3 tries it's marked failed |
 | A sold-price site is down or out of requests for the month | The other site is used. If that isn't enough, Haiku may search the web up to 3 times |
 | Pricing fails | The title and description are kept, and you type a price with Edit |
-| The app restarts | Unfinished boxes go back in the queue |
+| Pricing stops partway | A few minutes later another try starts from the last saved step. After 3 tries it's marked failed |
+| SQS delivers a box twice | The second one sees that the box is taken or finished, and stops |
+| SQS can't be reached | The box isn't saved, and the phone offers to try again |
 
 Each box is priced once. If you don't like the result, press Edit. Anthropic may still charge for attempts that fail.
 
@@ -104,8 +127,10 @@ Clerk checks the password and signs a token. The API checks that token on every 
 
 - **Haiku does every step.** It costs 1/20 as much as Sonnet per token and passed the cheap price evals. Sonnet only judges those evals.
 - **Haiku marks bad matches by row number,** so it can't copy a price wrong.
-- **Postgres is the queue.** Every box is already a row there, so there's nothing extra to run and nothing is lost in a restart.
-- **Request counters live in memory,** which works because there is one API process. Several would need shared counters.
+- **SQS wakes the pricing Lambda.** Postgres can hold a queue, but on Neon it can't start a Lambda, so something would have to keep checking it, which costs money and keeps Neon awake. Postgres still decides who works on a box, so a repeated message is harmless.
+- **SQS waits 15 minutes at most.** For a longer wait, the pricing Lambda sends the box back until `research_at` has passed.
+- **Photos go straight to S3** because a Lambda's own disk and memory are wiped, and a request to one can only be 6 MB.
+- **Labels are private and deleted after 30 days.** Only `photos/` is public, because eBay has to load those.
 - **Exports are stored as sent,** so "Download again" always gives the same file.
 - **`data/draft-header.csv` and `data/live-header.csv` are eBay's own headers.** A test fails if they change.
 - **The S3 bucket decides the file.** With one, `services/exports.py` makes scheduled listings with photo links. Without one, it makes drafts.

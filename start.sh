@@ -28,4 +28,5 @@ esac
 
 trap 'kill 0' EXIT
 (cd apps/api && uv run fastapi run --host 127.0.0.1) &
+(cd apps/api && uv run python -m garage_ebay.worker) &
 cd apps/web && pnpm start

@@ -4,7 +4,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Index, MetaData, Numeric, String, Text, func
+from sqlalchemy import ARRAY, DateTime, Enum, ForeignKey, MetaData, Numeric, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -75,6 +75,7 @@ class Item(Base):
     research_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     research_tries: Mapped[int] = mapped_column(default=0, server_default="0")
     research_findings: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    label_count: Mapped[int] = mapped_column(default=0, server_default="0")
     label_read: Mapped[bool] = mapped_column(default=False, server_default="false")
     product_name: Mapped[str | None] = mapped_column(Text)
     title: Mapped[str | None] = mapped_column(String(80))
@@ -100,13 +101,6 @@ class Item(Base):
     @property
     def sku(self) -> str:
         return f"GE-{self.id.hex[-12:]}"
-
-
-Index(
-    "ix_items_waiting",
-    Item.research_at,
-    postgresql_where=Item.research_state == ResearchState.WAITING,
-)
 
 
 class Photo(Base):
@@ -135,6 +129,17 @@ class Export(Base):
     content: Mapped[str] = mapped_column(Text)
     starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SiteLimit(Base):
+    __tablename__ = "site_limits"
+
+    site: Mapped[str] = mapped_column(String(32), primary_key=True)
+    sent_at: Mapped[list[datetime]] = mapped_column(
+        ARRAY(DateTime(timezone=True)), default=list, server_default="{}"
+    )
+    paused_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    month_used_up: Mapped[bool] = mapped_column(default=False, server_default="false")
 
 
 class Preferences(Base):

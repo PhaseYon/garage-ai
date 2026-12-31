@@ -1,30 +1,24 @@
-from typing import Annotated
+from fastapi import APIRouter, HTTPException
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
-
-from garage_ebay.routes.deps import ItemDep, SessionDep, read_item, read_upload
+from garage_ebay.routes.deps import ItemDep, SessionDep, read_item
 from garage_ebay.schemas import (
     ItemRead,
     ItemSummary,
     ItemUpdate,
-    ProductName,
+    NewBox,
     StatusUpdate,
 )
 from garage_ebay.services import items as item_service
-from garage_ebay.services.photos import MAX_LABELS, add_box
+from garage_ebay.services.photos import add_box
 
 router = APIRouter(prefix="/items", tags=["items"])
 
 
 @router.post("/scan", status_code=201)
-def scan(
-    session: SessionDep,
-    label: Annotated[list[UploadFile], File(max_length=MAX_LABELS, default_factory=list)],
-    product_name: Annotated[ProductName | None, Form()] = None,
-) -> ItemRead:
-    if not label and not product_name:
+def scan(body: NewBox, session: SessionDep) -> ItemRead:
+    if not body.labels and not body.product_name:
         raise HTTPException(422, "Add a photo of the label or type the product name.")
-    return read_item(session, add_box(session, [read_upload(file) for file in label], product_name))
+    return read_item(session, add_box(session, body.labels, body.product_name))
 
 
 @router.get("")

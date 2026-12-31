@@ -1,17 +1,26 @@
 import asyncio
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 
 import httpx
 import pytest
+from sqlalchemy import Engine, text
 
 from garage_ebay.models import Condition
 from garage_ebay.schemas import Comparable
 from garage_ebay.services import market
+from garage_ebay.services import sites as site_limits
 from garage_ebay.services.sites import Site, SiteBusyError, SiteUnavailableError
 from tests.conftest import FakeSites
 
 SOLD = "/v1/scrape"
+
+
+@pytest.fixture(autouse=True)
+def fresh_limits(engine: Engine) -> Iterator[None]:
+    yield
+    with engine.begin() as connection:
+        connection.execute(text("TRUNCATE site_limits"))
 
 
 def recent_sales() -> list[Comparable]:
@@ -19,7 +28,7 @@ def recent_sales() -> list[Comparable]:
 
 
 def test_tests_cannot_reach_a_real_site() -> None:
-    site = Site("Real", "https://api.sold-comps.com", per_minute=60, at_once=8)
+    site = Site("Real", "https://api.sold-comps.com", per_minute=60)
 
     with pytest.raises(AssertionError, match="Tests must never contact"):
         asyncio.run(site.get(SOLD))
@@ -111,28 +120,23 @@ def test_older_sales_and_live_listings(sites: FakeSites) -> None:
     assert {request.url.params["condition"] for request in sites.requests} == {"parts"}
 
 
-def test_the_counter_waits_instead_of_sending_too_many(monkeypatch: pytest.MonkeyPatch) -> None:
-    clock = [1000.0]
-    sent: list[float] = []
+def test_every_worker_shares_one_counter(monkeypatch: pytest.MonkeyPatch) -> None:
+    waits: list[float] = []
 
     async def sleep(seconds: float) -> None:
-        clock[0] += seconds
+        waits.append(seconds)
+        monkeypatch.setattr(site_limits, "WINDOW", timedelta(0))
 
-    def answer(_: httpx.Request) -> httpx.Response:
-        sent.append(clock[0])
-        return httpx.Response(200)
+    def one_worker() -> None:
+        site = Site("test", "https://example.com", per_minute=2)
+        site.client = httpx.AsyncClient(
+            base_url="https://example.com",
+            transport=httpx.MockTransport(lambda _: httpx.Response(200)),
+        )
+        asyncio.run(site.get("/"))
 
-    fake_time = SimpleNamespace(monotonic=lambda: clock[0])
-    monkeypatch.setattr("garage_ebay.services.sites.time", fake_time)
-    monkeypatch.setattr("garage_ebay.services.sites.asyncio.sleep", sleep)
-    site = Site("test", "https://example.com", per_minute=2, at_once=1)
-    site.client = httpx.AsyncClient(
-        base_url="https://example.com", transport=httpx.MockTransport(answer)
-    )
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+    for _ in range(3):
+        one_worker()
 
-    async def send_five() -> None:
-        await asyncio.gather(*(site.get("/") for _ in range(5)))
-
-    asyncio.run(send_five())
-
-    assert sent == [1000, 1000, 1061, 1061, 1122]
+    assert [round(wait) for wait in waits] == [61]

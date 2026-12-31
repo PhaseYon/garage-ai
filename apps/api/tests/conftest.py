@@ -7,9 +7,11 @@ from typing import Any
 
 import httpx
 import pytest
+import requests
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from moto import mock_aws
 from PIL import Image
 from sqlalchemy import Connection, Engine, create_engine, make_url, text
 from sqlalchemy.orm import Session
@@ -17,12 +19,16 @@ from sqlalchemy.orm import Session
 from garage_ebay import main
 from garage_ebay.config import get_settings
 from garage_ebay.db import get_session
+from garage_ebay.lambdas import api, pricing
 from garage_ebay.main import app
 from garage_ebay.models import Item
 from garage_ebay.services import market, queue
+from garage_ebay.services.queue import sqs_client
 from garage_ebay.services.sites import Site
+from garage_ebay.services.storage import s3_client
 
 API_DIR = Path(__file__).resolve().parents[1]
+BUCKET = "boxes"
 
 TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL",
@@ -105,7 +111,7 @@ class FakeSites:
 def sites(monkeypatch: pytest.MonkeyPatch) -> FakeSites:
     fake = FakeSites()
     for name in ("SOLDCOMPS", "COMPSAPI"):
-        site = Site(name, "https://example.com", per_minute=60, at_once=8)
+        site = Site(name, "https://example.com", per_minute=60)
         site.client = httpx.AsyncClient(
             base_url="https://example.com", transport=httpx.MockTransport(fake.answer)
         )
@@ -127,15 +133,54 @@ def no_internet(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setattr(queue, "IDLE_SECONDS", 0.01)
-    queue.failures_in_a_row.clear()
-    monkeypatch.setattr(main, "start_monitoring", lambda: None)
+    for module in (main, api, pricing):
+        monkeypatch.setattr(module, "start_monitoring", lambda: None)
     monkeypatch.setattr(get_settings(), "auth", "local")
     monkeypatch.setattr(get_settings(), "photo_dir", tmp_path / "photos")
     monkeypatch.setattr(get_settings(), "anthropic_api_key", None)
     monkeypatch.setattr(get_settings(), "s3_bucket", None)
+    monkeypatch.setattr(get_settings(), "queue_url", None)
     monkeypatch.setattr(get_settings(), "soldcomps_api_key", "sold-key")
     monkeypatch.setattr(get_settings(), "compsapi_api_key", "comps-key")
+
+
+@pytest.fixture
+def aws(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    monkeypatch.setattr(queue, "SQS_DELAY_SECONDS", (0, 900))
+    with mock_aws():
+        s3_client.cache_clear()
+        sqs_client.cache_clear()
+        where = {"LocationConstraint": get_settings().aws_region}
+        s3_client().create_bucket(Bucket=BUCKET, CreateBucketConfiguration=where)
+        monkeypatch.setattr(get_settings(), "s3_bucket", BUCKET)
+        queue_url = sqs_client().create_queue(QueueName="boxes")["QueueUrl"]
+        monkeypatch.setattr(get_settings(), "queue_url", queue_url)
+        yield
+    s3_client.cache_clear()
+    sqs_client.cache_clear()
+
+
+def upload(client: TestClient, photo: bytes) -> str:
+    link = client.post("/uploads").json()
+    files = {"file": ("photo.jpg", photo)}
+    if link["url"].startswith("https://"):
+        assert requests.post(link["url"], data=link["fields"], files=files).status_code == 204
+    else:
+        url = link["url"].removeprefix("/api")
+        assert client.post(url, data=link["fields"], files=files).status_code == 204
+    upload_id: str = link["id"]
+    return upload_id
+
+
+def run_pricing() -> None:
+    while (
+        messages := sqs_client().receive_message(QueueUrl=get_settings().queue_url).get("Messages")
+    ):
+        for message in messages:
+            pricing.handler({"Records": [{"body": message["Body"]}]}, None)
+            sqs_client().delete_message(
+                QueueUrl=get_settings().queue_url, ReceiptHandle=message["ReceiptHandle"]
+            )
 
 
 @pytest.fixture

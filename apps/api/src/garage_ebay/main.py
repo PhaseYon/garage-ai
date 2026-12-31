@@ -1,36 +1,34 @@
-import asyncio
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from garage_ebay.db import get_async_engine, in_session
-from garage_ebay.routes import categories, exports, items, members, photos, preferences, research
+from garage_ebay.routes import (
+    categories,
+    exports,
+    items,
+    members,
+    photos,
+    preferences,
+    research,
+    uploads,
+)
 from garage_ebay.routes.access import check_access
 from garage_ebay.services.items import ItemRuleError
 from garage_ebay.services.photos import InvalidImageError
-from garage_ebay.services.queue import requeue_interrupted, run_queue
-from garage_ebay.services.research import run_research
-from garage_ebay.tracing import provider, start_monitoring
+from garage_ebay.tracing import start_monitoring
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     start_monitoring()
-    await in_session(requeue_interrupted)
-    worker = asyncio.create_task(run_queue(run_research))
     yield
-    worker.cancel()
-    with suppress(asyncio.CancelledError):
-        await worker
-    await get_async_engine().dispose()
-    await asyncio.to_thread(provider.force_flush)
 
 
 app = FastAPI(title="garage-ebay API", lifespan=lifespan)
 
-for module in (items, photos, research, exports, categories, preferences, members):
+for module in (uploads, items, photos, research, exports, categories, preferences, members):
     app.include_router(module.router, dependencies=[Depends(check_access)])
 
 

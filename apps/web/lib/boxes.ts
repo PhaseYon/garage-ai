@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { api, errorMessage } from "./api";
+import { api, errorMessage, upload, uploadPhoto } from "./api";
 import type { Item } from "./types";
 
 type NewBox = { labels: File[] } | { product_name: string };
@@ -40,15 +40,15 @@ export async function saveBox(key: number): Promise<void> {
   update(key, { state: "saving", error: undefined });
   try {
     for (let saved = find(key); saved && (!saved.itemId || saved.photo); saved = find(key)) {
-      const form = new FormData();
       if (!saved.itemId) {
-        if ("labels" in saved.box) saved.box.labels.forEach((label) => form.append("label", label));
-        else form.append("product_name", saved.box.product_name);
-        const { id } = await api<Item>("/items/scan", "POST", form);
+        const box =
+          "labels" in saved.box
+            ? { labels: await Promise.all(saved.box.labels.map(upload)) }
+            : saved.box;
+        const { id } = await api<Item>("/items/scan", "POST", box);
         update(key, { itemId: id, box: { labels: [] } });
       } else if (saved.photo) {
-        form.append("file", saved.photo);
-        await api(`/items/${saved.itemId}/photos`, "POST", form);
+        await uploadPhoto(saved.itemId, saved.photo);
         update(key, { photo: undefined });
       }
     }

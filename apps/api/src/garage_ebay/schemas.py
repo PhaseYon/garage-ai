@@ -7,6 +7,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstra
 
 from garage_ebay.models import Condition, Item, ItemStatus, Preferences, ResearchState, Role
 from garage_ebay.services.categories import load_categories
+from garage_ebay.services.photos import MAX_LABELS, photo_link
 from garage_ebay.services.pricing import asking_price, payout_before_shipping, to_cents
 
 Money = Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=2)]
@@ -54,6 +55,21 @@ class StatusUpdate(BaseModel):
     status: ManualStatus
 
 
+class UploadLink(BaseModel):
+    id: uuid.UUID
+    url: str
+    fields: dict[str, str]
+
+
+class NewBox(BaseModel):
+    labels: Annotated[list[uuid.UUID], Field(max_length=MAX_LABELS)] = []
+    product_name: ProductName | None = None
+
+
+class NewPhoto(BaseModel):
+    upload_id: uuid.UUID
+
+
 class ResearchRequest(BaseModel):
     product_name: ProductName
 
@@ -89,6 +105,7 @@ class PriceRunRead(FromRow):
 
 class PhotoRead(FromRow):
     id: uuid.UUID
+    url: str = ""
 
 
 class ItemSummary(FromRow):
@@ -117,6 +134,8 @@ class ItemSummary(FromRow):
     @classmethod
     def build(cls, item: Item, preferences: Preferences) -> Self:
         read = cls.model_validate(item)
+        for photo in read.photos:
+            photo.url = photo_link(photo.id)
         category = load_categories().get(item.category_id or "")
         read.category = category.path if category else None
         read.price = asking_price(item, preferences)
@@ -126,7 +145,7 @@ class ItemSummary(FromRow):
 
 
 class ItemRead(ItemSummary):
-    label_count: int = 0
+    labels: list[str] = []
     price_runs: list[PriceRunRead]
 
 

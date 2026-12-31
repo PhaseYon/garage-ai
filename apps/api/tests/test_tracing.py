@@ -1,4 +1,5 @@
 import logging
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from opentelemetry.sdk.trace import TracerProvider
@@ -7,7 +8,7 @@ from sqlalchemy import Engine, select, text
 from sqlalchemy.orm import Session
 
 from garage_ebay import tracing
-from garage_ebay.models import Item, Span
+from garage_ebay.models import Item, ResearchState, Span
 from garage_ebay.services.queue import mark_failed
 from garage_ebay.tracing import PostgresExporter
 
@@ -38,13 +39,20 @@ def test_traces_are_saved_with_their_errors(
         session.commit()
 
 
-def test_every_third_failure_in_a_row_raises_the_alarm(
-    session: Session, item: Item, caplog: pytest.LogCaptureFixture
+def test_three_failures_in_a_row_raise_the_alarm(
+    session: Session, caplog: pytest.LogCaptureFixture
 ) -> None:
-    for _ in range(4):
-        mark_failed(session, item.id, "Claude is down.")
-
-    alarms = [record for record in caplog.records if record.levelno == logging.ERROR]
-    assert [alarm.getMessage() for alarm in alarms] == [
-        "3 boxes failed in a row. Latest: Claude is down."
+    now = datetime.now(UTC)
+    outcomes = [ResearchState.FAILED, ResearchState.READY, *[ResearchState.RUNNING] * 3]
+    items = [
+        Item(research_state=state, research_at=now + timedelta(seconds=second))
+        for second, state in enumerate(outcomes)
     ]
+    session.add_all(items)
+    session.commit()
+    alarms = []
+    for item in items[2:]:
+        mark_failed(session, item.id, "Claude is down.")
+        alarms.append([r.getMessage() for r in caplog.records if r.levelno == logging.ERROR])
+
+    assert alarms == [[], [], ["3 boxes failed in a row. Latest: Claude is down."]]

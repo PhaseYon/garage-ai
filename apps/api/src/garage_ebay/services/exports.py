@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from garage_ebay.config import get_settings
 from garage_ebay.models import Condition, Export, Item, ItemStatus
 from garage_ebay.services.items import ItemRuleError, get_preferences
-from garage_ebay.services.photos import photo_url, publish_photos
+from garage_ebay.services.photos import photo_link
 from garage_ebay.services.pricing import asking_price
 
 DATA = Path(__file__).parents[1] / "data"
@@ -77,7 +77,7 @@ def live_row(item: Item, starts_at: datetime) -> dict[str, object]:
         "*ConditionID": LIVE_CONDITIONS[item.condition],
         "*C:Brand": one_line(item.brand or ""),
         "*C:Type": one_line(item.item_type or ""),
-        "PicURL": "|".join(photo_url(photo) for photo in item.photos[:MAX_PHOTOS]),
+        "PicURL": "|".join(photo_link(photo.id) for photo in item.photos[:MAX_PHOTOS]),
         "*Description": as_html(item.description or item.title or ""),
         "*StartPrice": item.final_price,
     }
@@ -97,8 +97,11 @@ def build_drafts(items: Sequence[Item]) -> str:
 
 
 def build_listings(items: Sequence[Item], starts_at: datetime) -> str:
-    publish_photos([photo for item in items for photo in item.photos[:MAX_PHOTOS]])
     return build_csv(LIVE_HEADER, (live_row(item, starts_at) for item in items))
+
+
+def goes_live() -> bool:
+    return bool(get_settings().s3_bucket)
 
 
 def create_export(session: Session) -> Export:
@@ -113,7 +116,7 @@ def create_export(session: Session) -> Export:
     preferences = get_preferences(session)
     for item in items:
         item.final_price = asking_price(item, preferences)
-    starts_at = datetime.now(UTC) + GO_LIVE_AFTER if get_settings().s3_bucket else None
+    starts_at = datetime.now(UTC) + GO_LIVE_AFTER if goes_live() else None
     content = build_listings(items, starts_at) if starts_at else build_drafts(items)
     export = Export(item_count=len(items), content=content, starts_at=starts_at)
     session.add(export)

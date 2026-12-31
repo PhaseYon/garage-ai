@@ -34,15 +34,27 @@ function openItem(id) {
 
 const sample = async (name) => (await fetch(`/demo/samples/${name}.jpg`)).blob();
 
-async function simulate() {
+async function send(path, body) {
+  const response = await fetch(`/api${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(path);
+  return response.json();
+}
+
+async function upload(name) {
+  const { id, url } = await send("/uploads");
   const body = new FormData();
-  body.append("label", await sample(`${SAMPLE}-label`), "label.jpg");
-  const response = await fetch("/api/items/scan", { method: "POST", body });
-  if (!response.ok) throw new Error("scan");
-  const { id } = await response.json();
-  const photo = new FormData();
-  photo.append("file", await sample(SAMPLE), "box.jpg");
-  await fetch(`/api/items/${id}/photos`, { method: "POST", body: photo });
+  body.append("file", await sample(name), "photo.jpg");
+  await fetch(url, { method: "POST", body });
+  return id;
+}
+
+async function simulate() {
+  const { id } = await send("/items/scan", { labels: [await upload(`${SAMPLE}-label`)] });
+  await send(`/items/${id}/photos`, { upload_id: await upload(SAMPLE) });
   openItem(id);
 }
 
