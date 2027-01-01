@@ -22,6 +22,10 @@ type FieldName =
   | "brand"
   | "item_type"
   | "condition"
+  | "weight_pounds"
+  | "length_inches"
+  | "width_inches"
+  | "height_inches"
   | "market_price"
   | "discount_percent"
   | "final_price"
@@ -34,7 +38,16 @@ const MISSING_FIELDS: Record<string, FieldName> = {
   category: "category_id",
   brand: "brand",
   type: "item_type",
+  weight: "weight_pounds",
 };
+
+const SIDES: [FieldName, string][] = [
+  ["length_inches", "Length (in)"],
+  ["width_inches", "Width (in)"],
+  ["height_inches", "Height (in)"],
+];
+
+const SIZES: FieldName[] = ["weight_pounds", ...SIDES.map(([name]) => name)];
 
 const UNCHANGED: Draft = {};
 const drafts = createStore<Record<string, Draft>>({});
@@ -49,8 +62,10 @@ function useItemDraft(item: FullItem, focus: string) {
   const draft = useStore(drafts, (all) => all[item.id] ?? UNCHANGED);
   const focused = focus || item.missing.find((name) => name !== PHOTO);
 
-  const saved = (name: FieldName) =>
-    String((isSpecific(name) ? item.specifics[name.slice(2)] : item[name]) ?? "");
+  const saved = (name: FieldName) => {
+    const value = String((isSpecific(name) ? item.specifics[name.slice(2)] : item[name]) ?? "");
+    return value && SIZES.includes(name) ? String(Number(value)) : value;
+  };
   const value = (name: FieldName) => draft[name] ?? saved(name);
   const set = (name: FieldName, next: string) =>
     keepDraft(item.id, { ...drafts.get()[item.id], [name]: next });
@@ -132,6 +147,16 @@ function Fields({ draft }: { draft: ItemDraft }) {
           <ConditionOptions />
         </select>
       </Field>
+      <Field label="Packed weight (pounds)" hint="Used to estimate what shipping costs you.">
+        <input inputMode="decimal" {...control("weight_pounds")} />
+      </Field>
+      <div className="grid grid-cols-3 gap-6">
+        {SIDES.map(([name, label]) => (
+          <Field key={name} label={label}>
+            <input inputMode="decimal" {...control(name)} />
+          </Field>
+        ))}
+      </div>
     </>
   );
 }

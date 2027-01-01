@@ -8,13 +8,14 @@ import anthropic
 from langchain_anthropic import ChatAnthropic
 from langchain_core.callbacks import get_usage_metadata_callback
 from langchain_core.exceptions import ModelRefusalError, OutputParserException
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from pydantic import BaseModel, SecretStr
 
 from garage_ebay.config import get_settings
 from garage_ebay.models import Condition
 from garage_ebay.schemas import Comparable
 from garage_ebay.services.categories import list_categories
+from garage_ebay.services.shipping import Parcel
 from garage_ebay.services.sites import SiteBusyError
 from garage_ebay.services.specifics import CategoryRules
 from garage_ebay.tracing import tracer
@@ -137,6 +138,30 @@ an empty box, a bundle with other items, and anything broken or "for parts" unle
 is for parts. Color alone doesn't make a bad match. Leave good matches out of the answer.
 {DATA_ONLY}"""
 
+SIZE_PROMPT = f"""
+You find the shipping weight and size of one boxed product, so its postage can be worked out.
+
+ALWAYS SEARCH THE WEB. NEVER answer from memory, and never estimate from what kind of product it
+is. The owner pays the postage, so a wrong weight costs them real money. You get at most 3 searches.
+Do them in this order and STOP as soon as a page gives the weight:
+1. Search for the exact part number with "shipping weight" or "package dimensions".
+2. Only if that finds no weight, search for the product by its name and machine.
+3. Only if that finds none, search for the most similar product: the same kind of part for the same
+   or a similar machine.
+
+- weight and weight_unit: copied from the page, in the page's own unit. Use null if no page gives a
+  weight.
+- sides and side_unit: length, width and height copied from the same page. Leave sides empty if it
+  doesn't give all three.
+- Prefer the weight and size of the packed box. is_packed is true only if the page says they are for
+  the package or for shipping.
+- is_exact is false if they are for a similar product.
+- url: the page that gives the weight, copied exactly from your search results. Use null if there is
+  none.
+- Check that the numbers make sense for one of this product. If they are clearly for a pallet, a
+  carton of many or the whole machine, use another page.
+{DATA_ONLY}"""
+
 PRICE_PROMPT = f"""
 You decide the fair market price of one item in the US, in USD including shipping: what a buyer
 would normally pay on eBay today for this product in this condition. A discount is taken off
@@ -247,6 +272,11 @@ async def fill_fields(
     return {field.name: field.value for field in answer.fields}
 
 
+async def measure_box(facts: dict[str, str | None]) -> Parcel | None:
+    parcel, pages = await look_up(HAIKU, Parcel, SIZE_PROMPT, facts, **web_tools(True))
+    return parcel if parcel.url in pages else None
+
+
 async def mark_bad_matches(item: dict[str, str | None], comparables: list[Comparable]) -> None:
     if not comparables:
         return
@@ -293,6 +323,12 @@ def as_image(photo: bytes) -> dict[str, str]:
     return {"type": "image", "base64": b64encode(photo).decode(), "mime_type": "image/jpeg"}
 
 
+def searched_pages(message: BaseMessage) -> list[str]:
+    blocks = [block for block in message.content if isinstance(block, dict)]
+    found = [b.get("content") for b in blocks if b.get("type") == "web_search_tool_result"]
+    return [page["url"] for pages in found if isinstance(pages, list) for page in pages]
+
+
 async def ask[Answer: BaseModel](
     model: str,
     answer: type[Answer],
@@ -301,6 +337,18 @@ async def ask[Answer: BaseModel](
     photos: Sequence[bytes] = (),
     **options: Any,
 ) -> Answer:
+    reply, _ = await look_up(model, answer, prompt, facts, photos, **options)
+    return reply
+
+
+async def look_up[Answer: BaseModel](
+    model: str,
+    answer: type[Answer],
+    prompt: str,
+    facts: dict[str, Any],
+    photos: Sequence[bytes] = (),
+    **options: Any,
+) -> tuple[Answer, list[str]]:
     key = get_settings().anthropic_api_key
     if not key:
         raise ResearchError(NO_CREDENTIALS)
@@ -319,22 +367,26 @@ async def ask[Answer: BaseModel](
             get_usage_metadata_callback() as usage,
         ):
             span.set_attributes({"model": model, "facts": json.dumps(facts)})
-            result = await chat.with_structured_output(answer, method="json_schema").ainvoke(
-                [SystemMessage(prompt), question]
-            )
-            reply = answer.model_validate(result)
+            result: Any = await chat.with_structured_output(
+                answer, method="json_schema", include_raw=True
+            ).ainvoke([SystemMessage(prompt), question])
+            if error := result["parsing_error"]:
+                raise error
+            reply = answer.model_validate(result["parsed"])
+            pages = searched_pages(result["raw"])
             tokens_in = sum(used["input_tokens"] for used in usage.usage_metadata.values())
             tokens_out = sum(used["output_tokens"] for used in usage.usage_metadata.values())
             price_in, price_out = DOLLARS_PER_MILLION[model]
             span.set_attributes(
                 {
                     "answer": reply.model_dump_json(),
+                    "pages": json.dumps(pages),
                     "input_tokens": tokens_in,
                     "output_tokens": tokens_out,
                     "token_dollars": (tokens_in * price_in + tokens_out * price_out) / 1_000_000,
                 }
             )
-            return reply
+            return reply, pages
     except (anthropic.RateLimitError, anthropic.OverloadedError) as error:
         raise SiteBusyError from error
     except tuple(EXPLANATIONS) as error:

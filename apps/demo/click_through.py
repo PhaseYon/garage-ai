@@ -368,6 +368,24 @@ def check_editing(app: Frame) -> None:
         see(app, re.compile("Sample reasoning"))
         app.get_by_text("Listings behind the price (3 counted, 1 not)").click()
         see(app, re.compile("Sample sales · Sold .* · For parts"))
+    with step(app, "shipping is estimated from the weight, and typing another changes it"):
+        estimate = app.get_by_text(re.compile(r"and about \$.* shipping$"))
+        before = estimate.inner_text()
+        link(app, "Edit").click()
+        app.get_by_label("Packed weight (pounds)").fill("20")
+        press(app, "Save")
+        see(app, "You typed it")
+        expect(estimate).not_to_have_text(before)
+    with step(app, "a retry survives leaving, and its answer can be used and undone"):
+        press(app, "Retry pricing")
+        see(app, "Writing the listing")
+        open_box(app, "LEGO")
+        expect(button(app, "Use the retry")).to_be_visible(timeout=RESEARCH_MS)
+        see(app, re.compile("^20 pounds"))
+        press(app, "Use the retry")
+        expect(app.get_by_text("You typed it")).to_have_count(0)
+        press(app, "Undo")
+        see(app, "You typed it")
 
 
 def check_selling(app: Frame) -> None:
@@ -462,7 +480,7 @@ def check_full_garage(app: Frame) -> None:
         go(app, "Money")
         made = app.get_by_text(re.compile(r"^\$[\d,.]+$")).first
         before = made.inner_text()
-        cost = app.get_by_placeholder("Cost").first
+        cost = app.get_by_placeholder(re.compile("^About")).first
         cost.fill("10")
         cost.blur()
         expect(made).not_to_have_text(before)

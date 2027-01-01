@@ -29,8 +29,11 @@ export const soldAt = ({ sold_at }: Item) => Date.parse(sold_at ?? "");
 
 export const soldFor = ({ sold_price, price }: Item) => cents(sold_price ?? price);
 
+export const shippingCents = ({ shipping_cost, shipping_estimate }: Item) =>
+  cents(shipping_cost ?? shipping_estimate);
+
 export const feeCents = (item: Item) =>
-  soldFor(item) - cents(item.shipping_cost) - cents(item.payout);
+  soldFor(item) - shippingCents(item) - cents(item.payout);
 
 export function addUp(sold: Item[]) {
   const waits = sold
@@ -41,7 +44,7 @@ export function addUp(sold: Item[]) {
   return {
     sold: sum(sold.map(soldFor)),
     fees: sum(sold.map(feeCents)),
-    shipping: sum(sold.map(({ shipping_cost }) => cents(shipping_cost))),
+    shipping: sum(sold.map(shippingCents)),
     made: madeCents(sold),
     typicalWait: waits[Math.floor(waits.length / 2)],
   };

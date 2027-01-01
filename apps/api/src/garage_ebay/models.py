@@ -9,12 +9,14 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    Index,
     MetaData,
     Numeric,
     String,
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -89,10 +91,19 @@ class Garage(Base):
 
 class Item(Base):
     __tablename__ = "items"
-    __table_args__ = (UniqueConstraint("garage_id", "number"),)
+    __table_args__ = (
+        Index(
+            "uq_items_garage_id",
+            "garage_id",
+            "number",
+            unique=True,
+            postgresql_where=text("retry_of_id IS NULL"),
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
     garage_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("garages.id"))
+    retry_of_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("items.id"), index=True)
     number: Mapped[int]
     shelf: Mapped[str | None] = mapped_column(String(40))
     status: Mapped[ItemStatus] = mapped_column(
@@ -119,6 +130,11 @@ class Item(Base):
     condition: Mapped[Condition] = mapped_column(
         _enum_column(Condition, "condition"), default=Condition.NEW
     )
+    weight_pounds: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
+    length_inches: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
+    width_inches: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
+    height_inches: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
+    size_source: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     market_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     discount_percent: Mapped[int | None]
     final_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
@@ -139,6 +155,7 @@ class Item(Base):
     export: Mapped[Export | None] = relationship()
     photos: Mapped[list[Photo]] = relationship(order_by="Photo.id")
     price_runs: Mapped[list[PriceRun]] = relationship(order_by="PriceRun.id")
+    latest_retry: Mapped[Item | None] = relationship(uselist=False)
 
     @property
     def sku(self) -> str:

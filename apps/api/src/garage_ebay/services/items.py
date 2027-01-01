@@ -3,11 +3,12 @@ from collections.abc import Collection, Iterable, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from garage_ebay.models import Export, Garage, Item, ItemStatus, ResearchState
 from garage_ebay.services.pricing import asking_price
+from garage_ebay.services.shipping import SIZE_FIELDS
 from garage_ebay.services.specifics import find_rules, fit_specifics
 
 DRAFT_STATUSES = {ItemStatus.SCANNED, ItemStatus.READY}
@@ -31,10 +32,14 @@ class ItemRuleError(Exception):
     pass
 
 
+def in_garage(garage: Garage) -> tuple[ColumnElement[bool], ...]:
+    return Item.garage_id == garage.id, Item.retry_of_id.is_(None)
+
+
 def list_items(
     session: Session, garage: Garage, ids: Collection[uuid.UUID] | None = None
 ) -> Sequence[Item]:
-    wanted = select(Item).where(Item.garage_id == garage.id)
+    wanted = select(Item).where(*in_garage(garage))
     if ids is not None:
         wanted = wanted.where(Item.id.in_(ids))
     return session.scalars(
@@ -48,7 +53,7 @@ def list_items(
 def list_version(session: Session, garage: Garage) -> str:
     changed = func.extract("epoch", Item.updated_at)
     count, total = session.execute(
-        select(func.count(), func.sum(changed)).where(Item.garage_id == garage.id)
+        select(func.count(), func.sum(changed)).where(*in_garage(garage))
     ).one()
     return f'"{garage.id.hex}-{garage.discount_percent}-{count}-{total}"'
 
@@ -95,6 +100,8 @@ def update_item(session: Session, item: Item, changes: dict[str, Any]) -> None:
         lock_editable(session, item)
         if changes.keys() & {"market_price", "discount_percent"}:
             item.final_price = None
+        if changes.keys() & SIZE_FIELDS:
+            item.size_source = None
         rules = find_rules(session, changes.get("category_id", item.category_id))
         item.specifics = fit_specifics(rules, {**item.specifics, **changes.pop("specifics", {})})
     for name, value in changes.items():

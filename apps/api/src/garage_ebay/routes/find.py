@@ -10,13 +10,14 @@ from garage_ebay.models import Export, Garage, Item
 from garage_ebay.routes.access import GarageDep
 from garage_ebay.routes.deps import SessionDep
 from garage_ebay.schemas import ItemRead
+from garage_ebay.services.items import in_garage
 from garage_ebay.services.photos import label_links
 
 
 def find_items(session: Session, garage: Garage, ids: Collection[uuid.UUID]) -> Sequence[Item]:
     items = session.scalars(
         select(Item)
-        .where(Item.garage_id == garage.id, Item.id.in_(ids))
+        .where(*in_garage(garage), Item.id.in_(ids))
         .options(selectinload(Item.photos))
         .order_by(Item.number)
         .with_for_update()
@@ -28,7 +29,7 @@ def find_items(session: Session, garage: Garage, ids: Collection[uuid.UUID]) -> 
 
 def find_item(item_id: uuid.UUID, garage: GarageDep, session: SessionDep) -> Item:
     item = session.get(Item, item_id)
-    if item is None or item.garage_id != garage.id:
+    if item is None or item.garage_id != garage.id or item.retry_of_id:
         raise HTTPException(404, "Item not found")
     return item
 
@@ -47,4 +48,6 @@ ExportDep = Annotated[Export, Depends(find_export)]
 def read_item(item: Item) -> ItemRead:
     read = ItemRead.build(item)
     read.labels = label_links(item)
+    if item.latest_retry:
+        read.retry = ItemRead.build(item.latest_retry)
     return read

@@ -96,7 +96,7 @@ export function nextUp(items: Item[], now: number): Card[] {
     ready[0] && {
       key: "ready",
       title: `Export ${ready.length === 1 ? itemName(ready[0]) : plural(ready.length, "box")}`,
-      detail: `You’d make ${dollars(madeCents(ready) / 100)} before shipping`,
+      detail: `You’d make about ${dollars(madeCents(ready) / 100)}${ready.every(({ shipping_estimate }) => shipping_estimate) ? "" : " before shipping"}`,
       href: openBoxes(ready, "ready"),
       button: ready.length === 1 ? "Export" : `Export ${ready.length}`,
       isForOwner: true,

@@ -2,6 +2,7 @@ import asyncio
 import io
 import json
 import shutil
+import uuid
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
@@ -17,7 +18,7 @@ import httpx
 import uvicorn
 from alembic import command
 from alembic.config import Config
-from fake_boxes import YOU, fill
+from fake_boxes import PRODUCTS, YOU, fill
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -32,9 +33,12 @@ from garage_ebay.main import app as api
 from garage_ebay.models import Condition, Garage, Member
 from garage_ebay.routes import garages, members
 from garage_ebay.routes.access import signed_in_email
-from garage_ebay.schemas import Comparable
+from garage_ebay.schemas import Comparable, Findings
 from garage_ebay.services import exports, research
+from garage_ebay.services.categories import load_categories
 from garage_ebay.services.claude import Label, Listing, PriceDecision, ResearchError
+from garage_ebay.services.research import Box, describe
+from garage_ebay.services.shipping import Parcel
 from garage_ebay.services.specifics import CategoryRules
 from garage_ebay.worker import run_worker
 
@@ -42,6 +46,16 @@ STATIC = Path(__file__).parent / "static"
 BOXES: dict[str, dict[str, Any]] = {
     box["id"]: box for box in json.loads((STATIC / "boxes.json").read_text())
 }
+GARAGE_BOXES = [
+    {
+        "title": title,
+        "type": kind,
+        "category": load_categories()[category].path,
+        "prices": [round(price * change) for change in (0.9, 1.02, 1.08)],
+    }
+    for title, kind, category, price in PRODUCTS
+]
+UNREADABLE = {"unknown": True}
 STEP_SECONDS = 1.5
 UNKNOWN = "Unknown box"
 SCRIPTS = (
@@ -69,7 +83,8 @@ settings.s3_bucket = settings.queue_url = settings.clerk_secret_key = None
 
 
 def sample_box(title: str) -> dict[str, Any]:
-    return next((box for box in BOXES.values() if box["title"] == title), {"prices": [35]})
+    samples = [*BOXES.values(), *GARAGE_BOXES]
+    return next((box for box in samples if box["title"] == title), {"prices": [35]})
 
 
 def sample_sale(title: str, price: int, days_ago: int) -> Comparable:
@@ -102,6 +117,8 @@ async def step(who: str, doing: str) -> AsyncIterator[Entry]:
 
 def recognize(photo: bytes) -> dict[str, Any]:
     with Image.open(io.BytesIO(photo)) as image:
+        if title := image.info.get("comment", b"").decode():
+            return next((box for box in GARAGE_BOXES if box["title"] == title), UNREADABLE)
         corner = image.convert("RGB").resize((9, 9)).crop((0, 0, 1, 1)).tobytes()
     found = min(BOXES.values(), key=lambda box: dist(corner, ImageColor.getrgb(box["color"])))
     close = dist(corner, ImageColor.getrgb(found["color"])) < 40
@@ -117,9 +134,14 @@ async def pretend_label(photos: Sequence[bytes]) -> Label:
     return Label(product=name, condition=Condition(box.get("condition", "new")))
 
 
+async def logged_describe(item_id: uuid.UUID, box: Box) -> Findings:
+    read = [entry for entry in box_log.get([]) if entry["doing"] == "Reading the label"]
+    start_log(box.facts["product_name"], read)
+    return await describe(item_id, box)
+
+
 async def pretend_listing(facts: dict[str, str | None], *, search_web: bool = False) -> Listing:
     name = facts["product_name"] or ""
-    start_log(name, [e for e in box_log.get([]) if e["doing"] == "Reading the label"])
     doing = "Searching the web for what's missing" if search_web else "Writing the listing"
     async with step("Haiku", doing) as entry:
         entry["result"] = f"Search eBay sales for “{name}”"
@@ -130,7 +152,22 @@ async def pretend_listing(facts: dict[str, str | None], *, search_web: bool = Fa
         paragraphs=["Sample description.", "This text is made up. Claude didn't write it."],
         category_path=sample_box(name).get("category"),
         brand=name.split()[0],
-        item_type="Sample",
+        item_type=sample_box(name).get("type", "Sample"),
+    )
+
+
+async def pretend_size(facts: dict[str, str | None]) -> Parcel:
+    pounds = 2 + len(facts["product_name"] or "") % 5
+    async with step("Haiku", "Looking up the weight and size") as entry:
+        entry["result"] = f"{pounds} pounds, 12 by 9 by 6 inches"
+    return Parcel(
+        weight=pounds,
+        weight_unit="lb",
+        sides=[12, 9, 6],
+        side_unit="in",
+        is_packed=True,
+        is_exact=pounds > 3,
+        url="https://example.com/sample",
     )
 
 
@@ -194,9 +231,11 @@ async def pretend_price(
 
 patch.multiple(
     research,
+    describe=logged_describe,
     read_label=pretend_label,
     write_listing=pretend_listing,
     fill_fields=pretend_fields,
+    measure_box=pretend_size,
     recent_sales=pretend_recent_sales,
     older_sales=pretend_older_sales,
     live_listings=pretend_live_listings,

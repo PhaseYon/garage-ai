@@ -116,6 +116,10 @@ The photo of the closed box takes the same route into `photos/`, but nothing is 
 6. **Web search:** if that isn't enough either, Haiku decides once more and can search the web.
 7. **Your price:** `services/pricing.py` takes off the discount and works out the fees.
 
+**Shipping:** while the listing is written, Haiku searches the web for the packed weight and size. It may not answer from memory, and `services/claude.py` throws the answer away unless its page was in the search results. `services/shipping.py` looks up the postage in USPS's own price list, `data/ground-advantage.json`, for zone 6, a rough average distance. When USPS changes its prices, add another entry with its start date. The market price already includes shipping, so the estimate only lowers "You'd make".
+
+**Retry:** `services/retries.py` makes a hidden copy of the box, with `retry_of_id` set and the same label photos. It goes through the same queue and steps as a new scan, so the real box doesn't change. Using the retry swaps the two answers, and Undo swaps them back. A box keeps only its last retry. Lists, exports and box pages skip retries through `in_garage` and `find_item`.
+
 The photo of the closed box is separate: it's for the listing, and Claude never sees it. Only step 1 sees the label, so a note on the box can't affect the price.
 
 The app refreshes every 5 seconds while a box is being priced, and every 30 seconds otherwise. With fewer than 3 good sales, or if Haiku still isn't confident, it's marked low confidence. With no price at all, the research fails.
@@ -166,7 +170,7 @@ Clerk checks the password and signs a token. The API checks that token on every 
 - **SQS wakes the pricing Lambda.** Postgres can hold a queue, but on Neon it can't start a Lambda, so something would have to keep checking it, which costs money and keeps Neon awake. Postgres still decides who works on a box, so a repeated message is harmless.
 - **SQS waits 15 minutes at most.** For a longer wait, the pricing Lambda sends the box back until `research_at` has passed.
 - **Photos go straight to S3** because a Lambda's own disk and memory are wiped, and a request to one can only be 6 MB.
-- **Labels are private and deleted after 30 days.** Only `photos/` is public, because eBay has to load those.
+- **Labels are private, and kept until you delete the box,** so Retry can read them again. Only `photos/` is public, because eBay has to load those.
 - **Exports are stored as sent,** so downloading one again always gives the same file.
 - **Every export is a batch with its own number.** An undone export's number is never used again, so no two files share one.
 - **The box number is the SKU.** Box 12 is `GE-12` on eBay, so an order tells you which box to grab.

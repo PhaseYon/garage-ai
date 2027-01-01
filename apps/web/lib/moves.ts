@@ -51,6 +51,19 @@ export async function saveItem(id: string, changes: object): Promise<FullItem> {
   return item;
 }
 
+const postRetry = (item: FullItem, action = "") =>
+  change(() => api<FullItem>(`${itemPath(item.id)}/retry${action}`, "POST"));
+
+export async function retryPricing(item: FullItem): Promise<void> {
+  saveItems([await postRetry(item)]);
+}
+
+export async function swapRetry(item: FullItem): Promise<void> {
+  const swap = async () => saveItems([await postRetry(item, "/use")]);
+  await swap();
+  toast({ text: `${boxNames([item])} has the other answer now`, undo: swap });
+}
+
 async function send(items: Item[], guess: Partial<Item>, action: string, body: object) {
   saveItems(items.map((item) => ({ ...item, ...guess })));
   try {

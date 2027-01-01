@@ -98,7 +98,6 @@ Resources:
       LifecycleConfiguration:
         Rules:
           - { Id: unused-uploads, Prefix: uploads/, Status: Enabled, ExpirationInDays: 1 }
-          - { Id: old-labels, Prefix: labels/, Status: Enabled, ExpirationInDays: 30 }
 
   PublicPhotos:
     Type: AWS::S3::BucketPolicy

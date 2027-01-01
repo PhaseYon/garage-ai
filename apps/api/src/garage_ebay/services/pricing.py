@@ -3,6 +3,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from garage_ebay.models import Item
+from garage_ebay.services.shipping import estimate_shipping
 
 FEE_RATE = Decimal("0.136")
 FEE_RATE_ABOVE_CAP = Decimal("0.0235")
@@ -42,4 +43,5 @@ def payout_before_shipping(price: Decimal) -> Decimal:
 
 def payout(item: Item) -> Decimal | None:
     price = item.sold_price or asking_price(item)
-    return price and payout_before_shipping(price) - (item.shipping_cost or 0)
+    shipping = estimate_shipping(item) if item.shipping_cost is None else item.shipping_cost
+    return price and payout_before_shipping(price) - (shipping or 0)

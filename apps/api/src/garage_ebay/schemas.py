@@ -17,6 +17,7 @@ from garage_ebay.services.categories import load_categories
 from garage_ebay.services.items import find_missing
 from garage_ebay.services.photos import MAX_LABELS, photo_link
 from garage_ebay.services.pricing import asking_price, payout, to_cents
+from garage_ebay.services.shipping import estimate_shipping
 from garage_ebay.services.specifics import DETAIL_LIMIT
 
 EARLIEST = datetime(2000, 1, 1, tzinfo=UTC)
@@ -29,6 +30,7 @@ def check_moment(moment: datetime) -> datetime:
 
 
 Money = Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=2)]
+Measure = Annotated[Decimal, Field(gt=0, le=999, max_digits=6, decimal_places=2)]
 Email = Annotated[str, Field(pattern=r"^\S+@\S+\.\S+$", max_length=320), AfterValidator(str.lower)]
 ProductName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Detail = Annotated[str, Field(min_length=1, max_length=DETAIL_LIMIT)]
@@ -105,6 +107,10 @@ class ItemUpdate(BaseModel):
     item_type: Detail | None = None
     specifics: dict[str, Detail | None] = {}
     condition: Condition = Condition.NEW
+    weight_pounds: Measure | None = None
+    length_inches: Measure | None = None
+    width_inches: Measure | None = None
+    height_inches: Measure | None = None
     market_price: Money | None = None
     discount_percent: Percent | None = None
     final_price: Money | None = None
@@ -184,6 +190,11 @@ class PriceRunRead(FromRow):
     market_price: Decimal | None
 
 
+class SizeSource(BaseModel):
+    url: str
+    is_exact: bool
+
+
 class PhotoRead(FromRow):
     id: uuid.UUID
     url: str = ""
@@ -218,6 +229,7 @@ class ItemSummary(FromRow):
     payout: Decimal | None = None
     sold_price: Decimal | None
     shipping_cost: Decimal | None
+    shipping_estimate: Decimal | None = None
     photos: list[PhotoRead]
     export: ExportTimes | None
     created_at: datetime
@@ -235,6 +247,7 @@ class ItemSummary(FromRow):
         read.category = category.path if category else None
         read.missing = find_missing(item)
         read.price = asking_price(item)
+        read.shipping_estimate = estimate_shipping(item)
         read.payout = payout(item)
         return read
 
@@ -245,8 +258,14 @@ class ItemRead(ItemSummary):
     item_type: str | None
     specifics: dict[str, str | None]
     condition: Condition
+    weight_pounds: Decimal | None
+    length_inches: Decimal | None
+    width_inches: Decimal | None
+    height_inches: Decimal | None
+    size_source: SizeSource | None
     market_price: Decimal | None
     discount_percent: int | None
     final_price: Decimal | None
     labels: list[str] = []
     price_runs: list[PriceRunRead]
+    retry: ItemRead | None = None

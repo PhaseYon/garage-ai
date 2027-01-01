@@ -1,13 +1,15 @@
 import asyncio
 from collections.abc import Iterator, Sequence
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 import httpx
 import pytest
+from botocore.exceptions import ClientError
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
-from sqlalchemy import Connection, Engine, text
+from sqlalchemy import Connection, Engine, select, text
 from sqlalchemy.orm import Session
 
 from garage_ebay import worker
@@ -18,7 +20,9 @@ from garage_ebay.models import Condition, Garage, Item, ItemStatus, Photo, Resea
 from garage_ebay.services import claude, queue, research
 from garage_ebay.services.claude import ResearchError
 from garage_ebay.services.photos import label_keys
+from garage_ebay.services.pricing import payout_before_shipping
 from garage_ebay.services.research import NO_PRICE
+from garage_ebay.services.shipping import Parcel
 from garage_ebay.services.sites import SiteBusyError
 from garage_ebay.services.storage import storage
 from tests.conftest import FakeSites, add_item, jpeg, run_pricing, upload
@@ -60,6 +64,8 @@ class FakeClaude:
         )
         self.searched_listing: claude.Listing | None = None
         self.listing_searches: list[bool] = []
+        self.parcel: Parcel | None = None
+        self.measured: list[dict[str, Any]] = []
         self.fields: dict[str, str] = {}
         self.searched_fields: dict[str, str] = {}
         self.bad_rows: list[int] = []
@@ -101,11 +107,16 @@ class FakeClaude:
         unsure = len(self.searches) <= self.unsure
         return self.price.model_copy(update={"confident": False} if unsure else {})
 
+    async def measure_box(self, facts: dict[str, Any]) -> Parcel | None:
+        self.measured.append(facts)
+        return self.parcel
+
 
 @pytest.fixture
 def fake(monkeypatch: pytest.MonkeyPatch) -> FakeClaude:
     fake = FakeClaude()
     monkeypatch.setattr(claude, "ask", fake.ask)
+    monkeypatch.setattr(research, "measure_box", fake.measure_box)
     return fake
 
 
@@ -603,3 +614,105 @@ def test_a_complete_listing_needs_no_web_search(
     research_box(client, session, item)
 
     assert fake.listing_searches == [False]
+
+
+def parcel(**changes: Any) -> Parcel:
+    found = {"weight": 1.5, "weight_unit": "kg", "sides": [20, 30, 10], "side_unit": "cm"}
+    source = {"is_packed": True, "is_exact": True, "url": "https://parts.com/1"}
+    return Parcel.model_validate(found | source | changes)
+
+
+def test_a_found_weight_takes_shipping_off_the_payout(
+    client: TestClient, session: Session, item: Item, sites: FakeSites, fake: FakeClaude
+) -> None:
+    sites.replies[RECENT] = [recent(180, 190, 200)]
+    fake.parcel = parcel()
+
+    body = research_box(client, session, item)
+
+    sides = [body[f"{side}_inches"] for side in ("length", "width", "height")]
+    assert (body["weight_pounds"], sides) == ("3.40", ["11.90", "7.90", "4.00"])
+    assert body["size_source"] == {"url": "https://parts.com/1", "is_exact": True}
+    assert body["price"] == "160.00"
+    shipping = Decimal(body["shipping_estimate"])
+    assert shipping > 0
+    assert Decimal(body["payout"]) == payout_before_shipping(Decimal(160)) - shipping
+
+
+def test_an_owners_weight_is_never_replaced(
+    client: TestClient, session: Session, item: Item, sites: FakeSites, fake: FakeClaude
+) -> None:
+    sites.replies[RECENT] = [recent(180, 190, 200)]
+    fake.parcel = parcel()
+    client.patch(f"/items/{item.id}", json={"weight_pounds": "2.5"})
+
+    body = research_box(client, session, item)
+
+    assert (body["weight_pounds"], body["size_source"], fake.measured) == ("2.50", None, [])
+
+
+def test_a_retry_rereads_the_label_and_leaves_the_listed_box_alone(
+    client: TestClient, session: Session, item: Item, sites: FakeSites, fake: FakeClaude
+) -> None:
+    sites.replies[RECENT] = [recent(180, 190, 200), recent(180, 190, 200)]
+    research_box(client, session, item)
+    client.post("/items/status", json={"ids": [str(item.id)], "status": "listed"})
+    before = current(client, session, item)
+    fake.label.product = "Sony WH-1000XM5"
+    fake.price = claude.PriceDecision(
+        reasoning="Newer.", price=300, confident=True, web_listings=[]
+    )
+
+    started = client.post(f"/items/{item.id}/retry")
+    busy = client.post(f"/items/{item.id}/retry")
+    session.rollback()
+    body = finished(client, session, item)
+
+    assert (started.status_code, busy.status_code) == (202, 409)
+    assert len(fake.photos) == 2
+    retry = body["retry"]
+    assert (retry["product_name"], retry["market_price"]) == ("Sony WH-1000XM5", "300.00")
+    unchanged = body.keys() - {"labels", "retry"}
+    assert {name: body[name] for name in unchanged} == {name: before[name] for name in unchanged}
+    assert client.get(f"/items/{retry['id']}").status_code == 404
+    assert [box["id"] for box in client.get("/items").json()] == [str(item.id)]
+    assert client.post(f"/items/{item.id}/retry/use").status_code == 409
+
+
+def test_using_a_retry_swaps_the_results_and_can_be_undone(
+    client: TestClient, session: Session, item: Item, sites: FakeSites, fake: FakeClaude
+) -> None:
+    sites.replies[RECENT] = [recent(180, 190, 200), recent(180, 190, 200)]
+    research_box(client, session, item)
+    client.patch(f"/items/{item.id}", json={"final_price": "99.00"})
+    fake.price = claude.PriceDecision(
+        reasoning="Newer.", price=300, confident=True, web_listings=[]
+    )
+    client.post(f"/items/{item.id}/retry")
+    before = finished(client, session, item)
+
+    used = client.post(f"/items/{item.id}/retry/use").json()
+    undone = client.post(f"/items/{item.id}/retry/use").json()
+
+    assert (before["price"], before["retry"]["price"]) == ("99.00", "240.00")
+    assert (used["price"], used["retry"]["price"]) == ("240.00", "99.00")
+    assert used["price_runs"] == before["retry"]["price_runs"]
+    assert (undone["price"], undone["price_runs"]) == ("99.00", before["price_runs"])
+
+
+def test_deleting_a_box_deletes_its_retry_and_its_label(
+    client: TestClient, session: Session, item: Item, sites: FakeSites, fake: FakeClaude
+) -> None:
+    sites.replies[RECENT] = [recent(180, 190, 200)] * 3
+    research_box(client, session, item)
+    for _ in range(2):
+        client.post(f"/items/{item.id}/retry")
+        assert finished(client, session, item)["retry"]["price"] == "160.00"
+    [label] = label_keys(item)
+    assert storage().read(label)
+
+    assert client.post("/items/delete", json={"ids": [str(item.id)]}).status_code == 204
+
+    assert session.scalars(select(Item)).all() == []
+    with pytest.raises(ClientError, match="NoSuchKey"):
+        storage().read(label)

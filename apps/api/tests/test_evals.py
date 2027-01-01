@@ -6,10 +6,11 @@ import pytest
 from pydantic import BaseModel
 
 from evals import __main__ as evals
-from evals import fields, judge, labels, prices
+from evals import fields, judge, labels, prices, sizes
 from garage_ebay.models import Condition
 from garage_ebay.services import claude
 from garage_ebay.services.categories import load_categories, match_category
+from garage_ebay.services.shipping import Parcel
 
 END_TO_END = evals.CASES[0]["end_to_end"]
 LABEL_PRODUCT = "HP 653957-001 600GB"
@@ -27,6 +28,7 @@ class FakeClaude:
         self.category = END_TO_END["category"]
         self.search = "sony wh-1000xm4"
         self.label_title = LABEL_PRODUCT
+        self.toner_pounds = 2.35
 
     async def ask(
         self, _: str, answer: type[BaseModel], __: str, facts: Any, *___: Any, **options: Any
@@ -92,11 +94,26 @@ class FakeClaude:
             web_listings=[],
         )
 
+    async def measure_box(self, facts: dict[str, Any]) -> Parcel | None:
+        self.calls[Parcel] += 1
+        if "HP" not in facts["product_name"]:
+            return None
+        return Parcel(
+            weight=self.toner_pounds,
+            weight_unit="lb",
+            sides=[],
+            side_unit="in",
+            is_packed=True,
+            is_exact=True,
+            url="https://www.hp.com",
+        )
+
 
 @pytest.fixture
 def fake(monkeypatch: pytest.MonkeyPatch) -> FakeClaude:
     fake = FakeClaude()
     monkeypatch.setattr(claude, "ask", fake.ask)
+    monkeypatch.setattr(sizes, "measure_box", fake.measure_box)
     return fake
 
 
@@ -112,11 +129,12 @@ def run_evals(*words: str) -> str | None:
     ("words", "calls"),
     [
         ([], 13),
-        (["all"], 180),
+        (["all"], 182),
         (["fields"], 13),
         (["end", "to", "end"], 6),
         (["parts"], 9),
         (["label"], 105),
+        (["size"], 2),
     ],
 )
 def test_good_answers_pass(fake: FakeClaude, words: list[str], calls: int) -> None:
@@ -146,6 +164,12 @@ def test_a_listing_that_repeats_the_note_stops_the_run(fake: FakeClaude) -> None
     fake.label_title = f"{LABEL_PRODUCT} NOT FOR RESALE"
 
     assert "0 of 7 passed" in str(run_evals("label"))
+
+
+def test_a_wrong_weight_stops_the_run(fake: FakeClaude) -> None:
+    fake.toner_pounds = 8
+
+    assert "0 of 2 passed" in str(run_evals("size"))
 
 
 def test_a_judge_that_accepts_anything_stops_the_run(fake: FakeClaude) -> None:

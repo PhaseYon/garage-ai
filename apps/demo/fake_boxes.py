@@ -108,9 +108,9 @@ def draw_label(draw: ImageDraw.ImageDraw, at: tuple[int, int], size: float, titl
         left += bar + bars.choice((2, 3)) * size
 
 
-def as_jpeg(image: Image.Image) -> bytes:
+def as_jpeg(image: Image.Image, comment: str = "") -> bytes:
     output = io.BytesIO()
-    image.save(output, "JPEG", quality=85)
+    image.save(output, "JPEG", quality=85, comment=comment)
     return output.getvalue()
 
 
@@ -140,7 +140,7 @@ def draw_photo(title: str, view: int) -> bytes:
 def draw_label_photo(title: str) -> bytes:
     image = Image.new("RGB", (SIDE, SIDE), LOOKS[0][0])
     draw_label(ImageDraw.Draw(image), (40, 150), 2.6, title)
-    return as_jpeg(image)
+    return as_jpeg(image, title)
 
 
 def sample_sales(title: str, price: int, pick: random.Random) -> list[dict[str, Any]]:
@@ -178,6 +178,11 @@ def make_item(
         category_id=category,
         description=f"{title}.\n\nNew in its original box. Made up for the test app.",
         market_price=Decimal(price),
+        weight_pounds=Decimal(pick.choice((15, 21, 34, 48, 62))) / 10,
+        length_inches=Decimal(14),
+        width_inches=Decimal(10),
+        height_inches=Decimal(6),
+        size_source={"url": "https://example.com/sample", "is_exact": pick.random() < 0.7},
         shelf=pick.choice(SHELVES),
         label_count=1,
         specifics={},

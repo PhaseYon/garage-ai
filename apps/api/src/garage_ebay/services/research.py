@@ -22,6 +22,7 @@ from garage_ebay.services.claude import (
     decide_price,
     fill_fields,
     mark_bad_matches,
+    measure_box,
     read_label,
     write_listing,
 )
@@ -35,6 +36,7 @@ from garage_ebay.services.market import (
 from garage_ebay.services.photos import read_labels
 from garage_ebay.services.pricing import RECENT, enough_sales, to_cents
 from garage_ebay.services.queue import claim, mark_failed, put_back
+from garage_ebay.services.shipping import Parcel, as_size
 from garage_ebay.services.sites import SiteBusyError, SiteUnavailableError
 from garage_ebay.services.specifics import CategoryRules, find_rules, fit_specifics
 from garage_ebay.tracing import tracer
@@ -49,6 +51,7 @@ class Box:
     condition: Condition
     facts: dict[str, str | None]
     category_id: str | None
+    is_measured: bool
     findings: Findings | None
 
 
@@ -103,11 +106,25 @@ async def complete_fields(listing: Listing, rules: CategoryRules) -> dict[str, s
     return filled | await fill_fields(listing, rules, search_web=True)
 
 
+async def find_size(box: Box) -> Parcel | None:
+    if box.is_measured:
+        return None
+    try:
+        return await measure_box(box.facts)
+    except ResearchError:
+        logger.warning("Couldn't find a weight", exc_info=True)
+        return None
+
+
 async def describe(item_id: uuid.UUID, box: Box) -> Findings:
-    listing, category_id = await complete_listing(box.facts, box.category_id)
+    (listing, category_id), parcel = await asyncio.gather(
+        complete_listing(box.facts, box.category_id), find_size(box)
+    )
     specifics = await complete_fields(listing, await in_session(find_rules, category_id))
     findings = Findings(product=listing.product, search=listing.search, condition=box.condition)
     await in_session(save_listing, item_id, listing, category_id, specifics, findings)
+    if parcel:
+        await in_session(save_size, item_id, parcel)
     return findings
 
 
@@ -198,6 +215,7 @@ def load_box(session: Session, item_id: uuid.UUID) -> Box | None:
             "condition": item.condition.value,
         },
         category_id=item.category_id,
+        is_measured=item.weight_pounds is not None,
         findings=findings if findings and findings.condition == item.condition else None,
     )
 
@@ -221,6 +239,14 @@ def save_listing(
     item.specifics = fit_specifics(find_rules(session, item.category_id), {**specifics, **typed})
     item.research_findings = findings.model_dump(mode="json")
     refresh_draft_status(item)
+    session.commit()
+
+
+def save_size(session: Session, item_id: uuid.UUID, parcel: Parcel) -> None:
+    item = lock_unfinished(session, item_id)
+    if item.weight_pounds is None:
+        for name, value in as_size(parcel).items():
+            setattr(item, name, value)
     session.commit()
 
 

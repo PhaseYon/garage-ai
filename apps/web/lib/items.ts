@@ -1,5 +1,5 @@
-import { fromNow, listed, showDay, showMoment } from "./format";
-import type { Item, ResearchState, Status } from "./types";
+import { fromNow, listed, plural, showDay, showMoment } from "./format";
+import type { FullItem, Item, ResearchState, Status } from "./types";
 
 export const STATUS_LABELS = {
   scanned: "Needs details",
@@ -70,6 +70,13 @@ export const canNameProduct = (item: Item) =>
   isDraft(item) &&
   !item.product_name &&
   (needsName(item) || isPaused(item) || researchFailed(item));
+
+export function sizeText(item: FullItem): string | null {
+  const sides = [item.length_inches, item.width_inches, item.height_inches];
+  const size = sides.every(Boolean) && `${sides.map(Number).join(" × ")} inches`;
+  const weight = item.weight_pounds && plural(Number(item.weight_pounds), "pound");
+  return [weight, size].filter(Boolean).join(", ") || null;
+}
 
 export const boxPage = (id: string, edit?: string) =>
   `/box?id=${id}${edit === undefined ? "" : `&edit=${encodeURIComponent(edit)}`}`;

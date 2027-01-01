@@ -34,7 +34,7 @@ Without any keys everything still works, but you type the details and prices you
 
 Only the Anthropic key is required. Without a sold-price key, or if it's rejected, Claude uses the other site or searches the web, which is less reliable. The terminal shows a warning when a site refuses a request.
 
-A test box cost about 0.2 cents. Each web search adds about 1 cent. Most boxes need none or a few, and a box that's hard to identify can use up to 12. Real boxes haven't been measured, so check the Console after your first few and set a spending limit there.
+A test box cost about 0.2 cents. Each web search adds about 1 cent. Every box uses 1 to 3 to find its weight, and a box that's hard to identify can use up to 15 in all. A retry costs the same as a new box. Real boxes haven't been measured, so check the Console after your first few and set a spending limit there.
 
 ### Turn on logins
 
@@ -95,7 +95,9 @@ Pressed the wrong thing, or need an earlier stage? The ⋯ menu on a box moves i
 
 **Price** = the market price Claude decides from recent sales, minus your discount. The page of a box shows the reasoning and every listing behind it. The default discount is 20%. Change it in Settings, or per box.
 
-**You'd make** = the price minus estimated eBay fees, before shipping. eBay prices the label from the box's weight, size and destination, so the app can't know it. Shipping is free for the buyer, so that label comes out of this amount. Type its cost after a sale, and Money counts it.
+**You'd make** = the price minus estimated eBay fees and shipping. Shipping is free for the buyer, so the label comes out of this amount. Claude looks up the packed weight and size online, and the app finds the USPS Ground Advantage price for an average distance. It's rough, because the real cost depends on where the buyer lives. You can correct the weight with Edit. Type the real cost after a sale, and Money uses that instead.
+
+**Retry pricing,** at the bottom of a box's page, starts over from the same label and shows both answers side by side. It never changes an eBay listing. On a box that isn't exported, you can use the new answer and undo it.
 
 ### Good to know
 
@@ -176,7 +178,7 @@ uv run --with playwright python ../demo/click_through.py
 
 ## Your data
 
-- **Photos:** `apps/api/data/live-photos` for `live`, `apps/api/data/photos` for the website, or S3 when online. Location data is removed. In S3, label photos are private and deleted after 30 days.
+- **Photos:** `apps/api/data/live-photos` for `live`, `apps/api/data/photos` for the website, or S3 when online. Location data is removed. In S3, label photos are private and kept until you delete the box.
 - **Everything else:** Postgres, in a Docker volume or on Neon. `docker compose down -v` deletes the Docker one for good.
 - **Sent out:** when AI pricing is on, the label photos go to Anthropic, and the product name and condition go to Anthropic, SoldComps and CompsAPI. Online, anyone with the link can open a photo of a closed box, because eBay has to load it. If you add their keys, Grafana gets the pricing traces and Sentry gets errors.
 

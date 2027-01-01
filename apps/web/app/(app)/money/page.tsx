@@ -95,8 +95,8 @@ function Sales({ items, now }: { items: Item[]; now: number }) {
               {unknown > 0 && (
                 <p className="text-soft">
                   {unknown === inside.length
-                    ? "Shipping isn’t taken off yet. Add what it cost below."
-                    : `${plural(unknown, "box")} ${unknown === 1 ? "has" : "have"} no shipping cost yet, so you really made a bit less.`}
+                    ? "Shipping is only an estimate so far. Add what it really cost below."
+                    : `${plural(unknown, "box")} ${unknown === 1 ? "has" : "have"} only an estimated shipping cost. Add the real one below.`}
                 </p>
               )}
             </div>

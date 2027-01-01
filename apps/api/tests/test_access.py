@@ -118,6 +118,8 @@ def test_one_garage_never_reaches_into_another(
         ("GET", f"/items/{box.id}", None),
         ("PATCH", f"/items/{box.id}", {"title": "Taken"}),
         ("POST", f"/items/{box.id}/research", {"product_name": "Taken"}),
+        ("POST", f"/items/{box.id}/retry", None),
+        ("POST", f"/items/{box.id}/retry/use", None),
         ("POST", f"/items/{box.id}/photos", {"upload_id": str(box.id)}),
         ("DELETE", f"/photos/{photo}", None),
         ("POST", "/items/status", {"ids": [str(mine.id), str(box.id)], "status": "ready"}),

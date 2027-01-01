@@ -3,7 +3,7 @@ import uuid
 from collections.abc import Sequence
 
 from PIL import Image, ImageOps
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from garage_ebay.models import Garage, Item, Photo, PriceRun
@@ -26,7 +26,9 @@ def upload_key(upload_id: uuid.UUID) -> str:
 
 
 def label_keys(item: Item) -> list[str]:
-    return [f"labels/{item.id}-{number}.jpg" for number in range(item.label_count)]
+    return [
+        f"labels/{item.retry_of_id or item.id}-{number}.jpg" for number in range(item.label_count)
+    ]
 
 
 def photo_key(photo_id: uuid.UUID) -> str:
@@ -109,6 +111,12 @@ def delete_photo(session: Session, photo: Photo) -> Item:
     return item
 
 
+def delete_rows(session: Session, ids: Sequence[uuid.UUID]) -> None:
+    session.execute(delete(Photo).where(Photo.item_id.in_(ids)))
+    session.execute(delete(PriceRun).where(PriceRun.item_id.in_(ids)))
+    session.execute(delete(Item).where(Item.id.in_(ids)))
+
+
 def delete_items(session: Session, items: Sequence[Item]) -> None:
     keys = [
         key
@@ -116,8 +124,7 @@ def delete_items(session: Session, items: Sequence[Item]) -> None:
         for key in (*label_keys(item), *(photo_key(photo.id) for photo in item.photos))
     ]
     ids = [item.id for item in items]
-    session.execute(delete(Photo).where(Photo.item_id.in_(ids)))
-    session.execute(delete(PriceRun).where(PriceRun.item_id.in_(ids)))
-    session.execute(delete(Item).where(Item.id.in_(ids)))
+    retries = session.scalars(select(Item.id).where(Item.retry_of_id.in_(ids))).all()
+    delete_rows(session, [*retries, *ids])
     session.commit()
     storage().delete(*keys)

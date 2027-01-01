@@ -49,6 +49,7 @@ export interface Item {
   payout: string | null;
   sold_price: string | null;
   shipping_cost: string | null;
+  shipping_estimate: string | null;
   photos: { id: string; url: string }[];
   export: Omit<Export, "item_count"> | null;
   created_at: string;
@@ -64,11 +65,17 @@ export interface FullItem extends Item {
   item_type: string | null;
   specifics: Record<string, string | null>;
   condition: Condition;
+  weight_pounds: string | null;
+  length_inches: string | null;
+  width_inches: string | null;
+  height_inches: string | null;
+  size_source: { url: string; is_exact: boolean } | null;
   market_price: string | null;
   discount_percent: number | null;
   final_price: string | null;
   labels: string[];
   price_runs: PriceRun[];
+  retry: FullItem | null;
 }
 
 export interface UploadLink {

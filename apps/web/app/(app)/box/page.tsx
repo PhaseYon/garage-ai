@@ -5,11 +5,12 @@ import { redirect, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect } from "react";
 import { BoxTopBar } from "@/components/box-top-bar";
 import { NextStep } from "@/components/item-actions";
-import { BoxDetails, ListingDetails } from "@/components/item-details";
+import { BoxDetails, ListingDetails, ShippingDetails } from "@/components/item-details";
 import { ItemEditor } from "@/components/item-form";
 import { AddPhoto, ItemPhotos, LabelPhotos } from "@/components/item-photos";
 import { ItemResearch } from "@/components/item-research";
 import { ProductName } from "@/components/product-name";
+import { RetryPricing } from "@/components/retry-pricing";
 import { SaleDetails } from "@/components/sale-details";
 import { StageTracker } from "@/components/stage-tracker";
 import {
@@ -57,6 +58,11 @@ function priceReason(item: FullItem, garageDiscount: number): string | undefined
     : "The same as the market price.";
 }
 
+function shippingWords({ shipping_cost, shipping_estimate }: Item): string {
+  if (shipping_cost) return ` and ${money(shipping_cost)} shipping`;
+  return shipping_estimate ? ` and about ${money(shipping_estimate)} shipping` : ", before shipping";
+}
+
 function Price({ item, full }: { item: Item; full?: FullItem }) {
   const { garage } = useMe();
   if (!item.price) {
@@ -72,7 +78,7 @@ function Price({ item, full }: { item: Item; full?: FullItem }) {
       <p>
         {isSold(item) ? "You made about " : "You’d make about "}
         {money(item.payout ?? 0)} after eBay’s fees
-        {item.shipping_cost ? " and shipping" : ", before shipping"}
+        {shippingWords(item)}
       </p>
       {isEditable(item) && (
         <p className="min-h-6 text-soft">
@@ -204,6 +210,7 @@ function ItemDetail({
           </div>
           {isSold(item) && <SaleDetails item={item} canEdit={canEdit} />}
           <BoxDetails item={item} canEdit={canEdit} />
+          {full && <ShippingDetails item={full} canEdit={canEdit} />}
         </div>
         <div className="grid grid-cols-1 gap-10">
           {full ? (
@@ -214,6 +221,7 @@ function ItemDetail({
           ) : (
             <LoadingRows />
           )}
+          {canEdit && full && <RetryPricing item={full} />}
           {canEdit && <PutAway item={item} />}
         </div>
       </div>
@@ -226,7 +234,8 @@ function Box({ id, focus }: { id: string; focus: string | null }) {
   const { data: items } = useApi<Item[]>(ITEMS);
   const { data: full, error } = useApi<FullItem>(itemPath(id));
   const item = full ?? items?.find((listed) => listed.id === id);
-  usePolling(itemPath(id), item && isResearching(item) ? PRICING_MS : QUIET_MS);
+  const isPricing = [item, full?.retry].some((box) => box && isResearching(box));
+  usePolling(itemPath(id), isPricing ? PRICING_MS : QUIET_MS);
 
   if (!item && error) {
     return (

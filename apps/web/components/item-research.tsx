@@ -33,7 +33,7 @@ function ComparableRow({ comparable }: { comparable: Comparable }) {
   );
 }
 
-function Research({ run: { reasoning, comparables } }: { run: PriceRun }) {
+export function Research({ run: { reasoning, comparables } }: { run: PriceRun }) {
   const counted = comparables.filter(({ used }) => used);
   const skipped = comparables.filter(({ used }) => !used);
   return (

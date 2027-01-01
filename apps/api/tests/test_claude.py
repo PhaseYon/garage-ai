@@ -27,7 +27,7 @@ def anthropic_reply(monkeypatch: pytest.MonkeyPatch) -> Reply:
     monkeypatch.setattr(get_settings(), "anthropic_api_key", "test-key")
 
     def reply(
-        *texts: str, stop_reason: str = "end_turn", status: int = 200
+        *texts: str | dict[str, Any], stop_reason: str = "end_turn", status: int = 200
     ) -> list[dict[str, Any]]:
         requests = []
         body = {
@@ -35,7 +35,9 @@ def anthropic_reply(monkeypatch: pytest.MonkeyPatch) -> Reply:
             "type": "message",
             "role": "assistant",
             "model": claude.HAIKU,
-            "content": [{"type": "text", "text": text} for text in texts],
+            "content": [
+                {"type": "text", "text": text} if isinstance(text, str) else text for text in texts
+            ],
             "stop_reason": stop_reason,
             "stop_sequence": None,
             "usage": {"input_tokens": 1, "output_tokens": 1},
@@ -138,6 +140,31 @@ def test_haiku_writes_the_listing_from_text(anthropic_reply: Reply) -> None:
     assert request["model"] == claude.HAIKU
     assert "fallbacks" not in request
     assert json.loads(request["messages"][0]["content"]) == {"condition": "new"}
+
+
+@pytest.mark.parametrize("url", ["https://parts.com/1", "https://made-up.com", None])
+def test_a_weight_only_counts_if_its_page_was_really_found(
+    anthropic_reply: Reply, url: str | None
+) -> None:
+    size = {"weight": 3, "weight_unit": "lb", "sides": [], "side_unit": "in"}
+    answer = json.dumps({**size, "is_packed": True, "is_exact": True, "url": url})
+    page = {
+        "type": "web_search_result",
+        "url": "https://parts.com/1",
+        "title": "Belt",
+        "encrypted_content": "x",
+        "page_age": None,
+    }
+    requests = anthropic_reply(
+        {"type": "server_tool_use", "id": "srv_1", "name": "web_search", "input": {"query": "a"}},
+        {"type": "web_search_tool_result", "tool_use_id": "srv_1", "content": [page]},
+        answer,
+    )
+
+    parcel = asyncio.run(claude.measure_box({"product_name": "Belt"}))
+
+    assert requests[0]["tools"] == [claude.WEB_SEARCH]
+    assert (parcel is not None) == (url == page["url"])
 
 
 def test_haiku_reads_every_label_photo_at_once(anthropic_reply: Reply) -> None:

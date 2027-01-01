@@ -34,7 +34,7 @@ export const ShippingCost = ({ item, labelClass }: AmountProps) => (
     labelClass={labelClass}
     inputMode="decimal"
     prefix="$"
-    placeholder="Cost"
+    placeholder={item.shipping_estimate ? `About ${Number(item.shipping_estimate)}` : "Cost"}
     value={plainAmount(item.shipping_cost)}
     onSave={(shipping_cost) => saveItem(item.id, { shipping_cost })}
   />

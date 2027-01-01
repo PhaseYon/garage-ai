@@ -1,11 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import type { ReactNode } from "react";
-import { showDay } from "@/lib/format";
-import { CONDITION_LABELS } from "@/lib/items";
+import { money, showDay } from "@/lib/format";
+import { boxPage, CONDITION_LABELS, isEditable, sizeText } from "@/lib/items";
 import { saveItem } from "@/lib/moves";
 import type { FullItem, Item } from "@/lib/types";
-import { SaveField } from "./ui";
+import { linkClass, OutsideLink, SaveField } from "./ui";
 
 function Details({ title, rows }: { title: string; rows: [string, ReactNode][] }) {
   return (
@@ -39,6 +40,44 @@ export const ListingDetails = ({ item }: { item: FullItem }) => (
     ]}
   />
 );
+
+function shippingText({ shipping_estimate, weight_pounds }: FullItem): string {
+  if (shipping_estimate) {
+    return `About ${money(shipping_estimate)}\nUSPS Ground Advantage, for an average distance. It changes with where the buyer lives.`;
+  }
+  return weight_pounds
+    ? "Too big for USPS, which stops at 70 pounds or 130 inches around. Pick another carrier on eBay."
+    : "Not known. Claude found no page with its weight.";
+}
+
+export function ShippingDetails({ item, canEdit }: { item: FullItem; canEdit: boolean }) {
+  const { size_source: source, weight_pounds } = item;
+  const from = source ? (
+    <OutsideLink href={source.url}>
+      {source.is_exact ? "A page about this product" : "A page about a similar product"}
+    </OutsideLink>
+  ) : (
+    "You typed it"
+  );
+  return (
+    <Details
+      title="Shipping"
+      rows={[
+        ["Cost", shippingText(item)],
+        [
+          "Packed box",
+          sizeText(item) ??
+            (canEdit && isEditable(item) && (
+              <Link href={boxPage(item.id, "weight")} className={linkClass}>
+                Add its weight
+              </Link>
+            )),
+        ],
+        ...(weight_pounds ? [["Weight from", from] as [string, ReactNode]] : []),
+      ]}
+    />
+  );
+}
 
 export const BoxDetails = ({ item, canEdit }: { item: Item; canEdit: boolean }) => (
   <Details

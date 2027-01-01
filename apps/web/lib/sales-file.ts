@@ -25,7 +25,7 @@ const COLUMNS: [string, (item: Item) => string][] = [
   ["Sold for", (item) => amount(soldFor(item))],
   ["eBay fees (estimate)", (item) => amount(feeCents(item))],
   ["Shipping", ({ shipping_cost }) => (shipping_cost ? amount(cents(shipping_cost)) : "")],
-  ["Made", ({ payout }) => amount(cents(payout))],
+  ["Made", (item) => amount(soldFor(item) - feeCents(item) - cents(item.shipping_cost))],
 ];
 
 export function downloadSales(sold: Item[], range: string): void {
