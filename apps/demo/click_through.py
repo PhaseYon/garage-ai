@@ -183,6 +183,7 @@ def check_scanning(app: Frame) -> None:
     with step(app, "pricing starts before the photo of the closed box"):
         see(app.page.main_frame, "Reading the label")
         see(app, "Photograph the closed box")
+        expect(app.get_by_text("Box 1 saved.")).to_have_count(0)
     with step(app, "a photo of the closed box finishes it, and says which number to write on it"):
         take_photo(app, "Photograph the closed box")
         see(app, "Good for the listing?")

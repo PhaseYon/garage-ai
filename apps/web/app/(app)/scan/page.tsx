@@ -19,7 +19,7 @@ function Steps({ garage, shelf }: { garage: string; shelf?: string }) {
   const camera = {
     phoneCamera,
     onPhoneCamera: setPhoneCamera,
-    note: labels.length ? undefined : <LastBox key={last?.id} box={last} />,
+    note: box || labels.length ? undefined : <LastBox key={last?.id} box={last} />,
   };
 
   const start = (finished: File[]) => {
