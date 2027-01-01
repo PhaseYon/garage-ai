@@ -36,7 +36,7 @@ export function WriteNumber({
         title={hasFailed ? "No number yet" : "Getting the number…"}
         hint={hasFailed ? "Try again above, or find it on Home once the box is sent." : undefined}
       >
-        <Button variant="dot" disabled>
+        <Button variant="step" disabled>
           Done
         </Button>
         <Button variant="plain" onClick={onDone}>
@@ -61,7 +61,7 @@ export function WriteNumber({
       hint={isWritten ? undefined : "It’s how you’ll find the box when it sells."}
     >
       <Button
-        variant="dot"
+        variant="step"
         disabled={isWritten}
         onClick={() => {
           if (Date.now() - shownAt > DOUBLE_TAP_MS) setIsWritten(true);

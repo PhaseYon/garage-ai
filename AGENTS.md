@@ -33,7 +33,7 @@ GitHub runs these same checks on every push, in `.github/workflows/ci.yml`. If y
 
 After changing `infra/aws.yaml`: `uvx cfn-lint infra/aws.yaml`
 
-After changing a screen, restart the test app, then from `apps/api`: `uv run --with playwright python ../demo/click_through.py`. It clicks through the whole app in about two minutes and **deletes the test app's boxes**. The first time, run `uv run --with playwright playwright install firefox`.
+After changing a screen, restart the test app, then from `apps/api`: `uv run --with playwright python ../demo/click_through.py`. It clicks through the whole app in about two minutes and **deletes the test app's boxes**. The first time, run `uv run --with playwright playwright install firefox`. After changing Home, run `../demo/take_pictures.py` the same way: it retakes the homepage's two pictures of it, and **refills the test app**.
 
 `uv run python -m evals` tests the labels, prices and listings with real Claude calls. **It costs money, so only the owner runs it.**
 

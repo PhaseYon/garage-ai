@@ -12,6 +12,8 @@ const PATHS = {
   search: "M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M15.5 15.5 20 20",
   close: "M6 6l12 12M18 6L6 18",
   check: "M5 12.5l4.5 4.5L19 7.5",
+  pause: "M8 5v14M16 5v14",
+  play: "M8 5l11 7-11 7z",
   alert: "M12 7.5v5.5M12 16.5h.01M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17",
   box: "M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8",
   flashlight: "M7 3h10v4l-3 4v10h-4V11L7 7zM7 7h10M12 13v2",

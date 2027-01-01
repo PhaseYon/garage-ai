@@ -16,7 +16,7 @@ export function ScanStep({
       <div className="relative mx-5 grid min-h-32 flex-1 place-items-center overflow-hidden rounded-3xl bg-fill md:mx-0 md:h-80 md:flex-none">
         {view}
       </div>
-      <div role="status" className="min-h-22 px-5 pt-4 text-center md:min-h-0 md:pt-6">
+      <div role="status" className="min-h-28 px-5 pt-4 text-center md:min-h-0 md:pt-6">
         <h1>{title}</h1>
         <p className="text-balance text-soft wrap-anywhere">{hint}</p>
       </div>

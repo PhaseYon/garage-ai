@@ -8,7 +8,7 @@ import { useAction, useBrowserCheck, useIsPhone } from "@/lib/hooks";
 import { LiveVideo, useLiveCamera } from "./camera";
 import { Icon } from "./icon";
 import { ScanStep } from "./scan-step";
-import { Button, PhotoButton } from "./ui";
+import { Button, PhotoButton, type Variant } from "./ui";
 
 export function TakePhoto({
   title,
@@ -43,7 +43,7 @@ export function TakePhoto({
   useEffect(() => () => URL.revokeObjectURL(photo?.url ?? ""), [photo]);
 
   const pick = (file: File) => setPhoto({ file, url: URL.createObjectURL(file) });
-  const photoButton = (label: string, variant: "dot" | "plain") => (
+  const photoButton = (label: string, variant: Variant) => (
     <PhotoButton
       ref={fileInput}
       label={label}
@@ -93,12 +93,12 @@ export function TakePhoto({
       }
     >
       {photo ? (
-        <Button variant="dot" onClick={() => onDone(photo.file)}>
+        <Button variant="step" onClick={() => onDone(photo.file)}>
           Next
         </Button>
       ) : liveCamera ? (
         <Button
-          variant="dot"
+          variant="shutter"
           disabled={!live || shutter.busy}
           onClick={() =>
             shutter.run(async () => {
@@ -106,10 +106,10 @@ export function TakePhoto({
             })
           }
         >
-          {"Take\nphoto"}
+          Take photo
         </Button>
       ) : (
-        photoButton(isPhone ? "Take\nphoto" : "Upload a photo", "dot")
+        photoButton(isPhone ? "Take photo" : "Upload a photo", isPhone ? "shutter" : "step")
       )}
       {photo ? (
         <div className="flex gap-4">

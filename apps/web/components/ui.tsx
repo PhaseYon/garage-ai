@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import {
   type ComponentProps,
   type ReactNode,
@@ -14,14 +15,13 @@ import { useAction } from "@/lib/hooks";
 import { attempt } from "@/lib/toasts";
 import { Icon, type IconName } from "./icon";
 
-const DOT =
-  "grid size-32 shrink-0 cursor-pointer place-items-center whitespace-pre-line rounded-full px-2 text-center text-2xl/7 short:size-24 short:text-xl/6 md:size-auto md:min-h-12 md:px-6 md:text-base md:whitespace-normal disabled:cursor-default disabled:bg-fill disabled:text-soft has-disabled:bg-fill has-disabled:text-soft";
-
 const PILL =
   "inline-flex min-h-12 w-fit shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full px-5 whitespace-nowrap transition-colors disabled:cursor-default has-disabled:cursor-default";
 
 const VARIANTS = {
-  dot: `${DOT} bg-accent font-medium text-white`,
+  shutter:
+    "relative size-20 shrink-0 cursor-pointer overflow-hidden rounded-full border-4 border-accent text-[0] before:absolute before:inset-1 before:rounded-full before:bg-accent before:transition-transform active:before:scale-90 disabled:border-line/40 disabled:before:bg-fill",
+  step: `${PILL} my-2 min-h-16 w-full max-w-72 bg-accent text-xl font-medium text-white short:min-h-12 md:my-0 md:min-h-12 md:w-fit md:text-base disabled:bg-fill disabled:text-soft`,
   action: `${PILL} bg-accent font-medium text-white hover:bg-accent/90 disabled:bg-line/25 disabled:text-soft has-disabled:bg-line/25 has-disabled:text-soft`,
   pill: `${PILL} bg-fill hover:bg-line/25 disabled:text-soft has-disabled:text-soft`,
   card: `${PILL} bg-white hover:bg-white/60 disabled:text-soft`,
@@ -66,6 +66,14 @@ export function Button({
   ...props
 }: ComponentProps<"button"> & { variant?: Variant }) {
   return <button type="button" className={`${buttonClass(variant)} ${className}`} {...props} />;
+}
+
+export function ButtonLink({
+  variant,
+  className = "",
+  ...props
+}: ComponentProps<typeof Link> & { variant?: Variant }) {
+  return <Link className={`${buttonClass(variant)} ${className}`} {...props} />;
 }
 
 export function Form({

@@ -652,19 +652,21 @@ def check_simulation(page: Page, app: Frame) -> None:
 
 
 def check_homepage(page: Page) -> None:
-    with step(page.main_frame, "the homepage demo plays from the photo to the live listing"):
-        press(page, "Start demo")
-        for text in (
-            re.compile("reads it and looks it up"),
-            "653957-001",
-            re.compile("sold for parts"),
-            "$60",
-            "Live on eBay",
-        ):
+    with step(page.main_frame, "the homepage demo plays by itself, from the photo to eBay"):
+        link(page, "Watch one box").click()
+        for text in ("Server hard drive", re.compile("not counted"), "$60", "Scheduled on eBay"):
             see(page, text, RESEARCH_MS)
-    with step(page.main_frame, "a visitor can jump to a step"):
-        press(page, "Price")
-        see(page, re.compile("picks a fair price"))
+        expect(button(page, "Play again")).to_be_visible(timeout=RESEARCH_MS)
+    with step(page.main_frame, "a visitor can jump to a step and pause there"):
+        press(page, "Photo")
+        press(page, "Pause")
+        page.wait_for_timeout(6_000)
+        see(page, "Photograph the label")
+        press(page, "Play")
+        see(page, "Claude works out what it is")
+    with step(page.main_frame, "the homepage answers questions"):
+        page.get_by_text("Am I charged for anything?").click()
+        see(page, re.compile("invite only right now"))
     with step(page.main_frame, "the homepage refuses sign-ups"):
         press(page, "Sign up")
         see(page, re.compile("Not taking sign-ups"))
