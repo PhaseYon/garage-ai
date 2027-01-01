@@ -8,8 +8,8 @@ from evals.fields import fill_in
 from evals.prices import RUNS, is_fair, price_once, report
 from garage_ebay.models import Condition
 from garage_ebay.services import market
-from garage_ebay.services.categories import match_category
-from garage_ebay.services.claude import read_label, write_listing
+from garage_ebay.services.claude import read_label
+from garage_ebay.services.research import complete_listing
 
 HARD_DRIVES = "56083"
 LABELS = Path(__file__).parent / "labels"
@@ -39,9 +39,8 @@ async def list_box(photo: bytes) -> tuple[dict[str, bool], str]:
         "product_name": label.product,
         "condition": label.condition.value,
     }
-    listing = await write_listing(facts)
-    category = match_category(listing.category_path or "")
-    filled = await fill_in(listing, category.id if category else None)
+    listing, category_id = await complete_listing(facts)
+    filled = await fill_in(listing, category_id)
     sales = await market.recent_sales(listing.search, label.condition)
     decision = await price_once({**facts, "product": listing.product}, sales)
     values = [value for value in filled.values() if value]
@@ -55,12 +54,11 @@ async def list_box(photo: bytes) -> tuple[dict[str, bool], str]:
         "brand": listing.brand in ("HP", "HPE"),
         "type": bool(listing.item_type),
         "nothing from the note": not FROM_THE_NOTE.search(text),
-        "category": category is not None and category.id == HARD_DRIVES,
+        "category": category_id == HARD_DRIVES,
         "fields": all(filled.values()) and filled.get("Storage Capacity") == "600 GB",
         "price": is_fair(SALES, decision.price),
     }
-    category_name = category.path if category else listing.category_path
-    note = f"{listing.search} ({len(sales)} sales) | {listing.title} | {category_name}"
+    note = f"{listing.search} ({len(sales)} sales) | {listing.title} | {listing.category_path}"
     return results, f"{note} | {listing.item_type} | {filled} | ${decision.price}"
 
 

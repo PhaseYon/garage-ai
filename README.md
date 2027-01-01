@@ -34,7 +34,7 @@ Without any keys everything still works, but you type the details and prices you
 
 Only the Anthropic key is required. Without a sold-price key, or if it's rejected, Claude uses the other site or searches the web, which is less reliable. The terminal shows a warning when a site refuses a request.
 
-A test box cost about 0.2 cents. Each web search adds about 1 cent, at most 6 per box. Real boxes haven't been measured, so check the Console after your first few and set a spending limit there.
+A test box cost about 0.2 cents. Each web search adds about 1 cent. Most boxes need none or a few, and a box that's hard to identify can use up to 12. Real boxes haven't been measured, so check the Console after your first few and set a spending limit there.
 
 ### Turn on logins
 
@@ -102,7 +102,7 @@ Pressed the wrong thing, or need an earlier stage? The ⋯ menu on a box moves i
 - Box 12 shows up as `GE-12` on eBay orders, so you know which box to grab. Set a shelf while scanning to find it faster.
 - "Ship by" is 3 business days after the sale, because that's the handling time in the listing. It doesn't know about holidays.
 - Claude only sees the label photos. The other one is for the listing.
-- If the label only has a part number, Claude searches the web for it, at most 3 times. Each search costs 1 cent.
+- If the label only has a part number, Claude searches the web for it, at most 3 times. If the brand, category or a field eBay requires is still missing, it searches again for that. Each search costs 1 cent.
 - A box counts as new and sealed unless the label says otherwise, such as "refurbished". You can change it with Edit.
 - Notes on the box, such as "don't sell", are ignored.
 - If Claude can't tell what it is, the app shows you the label and asks. Type the product, and pricing starts.

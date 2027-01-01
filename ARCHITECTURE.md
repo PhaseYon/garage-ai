@@ -109,7 +109,7 @@ The photo of the closed box takes the same route into `photos/`, but nothing is 
 **Pricing a box**
 
 1. **Label:** `services/research.py` sends up to 5 label photos to Haiku in one call, which returns the product and its condition. This starts before the photo of the closed box is taken. It can search the web for a part number. If it can't tell, the app asks you and waits. A name typed on the Scan page skips this step.
-2. **Listing:** Haiku reads the product name and writes the title, description and category, and picks search words. This is saved straight away.
+2. **Listing:** Haiku reads the product name and writes the title, description and category, and picks search words. Then it fills in the fields eBay requires. If the brand, type, category or a required field is still missing, it tries that part again with web search. This is saved straight away.
 3. **Sales:** SoldComps returns recent sales, and Haiku marks the bad matches by row number.
 4. **Price:** with at least 3 good sales in 60 days, Haiku decides the market price, explains it and says if it's confident.
 5. **More data:** with fewer sales, or if Haiku isn't confident, CompsAPI adds older sales and live listings, and Haiku tries again.

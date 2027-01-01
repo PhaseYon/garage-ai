@@ -117,10 +117,11 @@ async def pretend_label(photos: Sequence[bytes]) -> Label:
     return Label(product=name, condition=Condition(box.get("condition", "new")))
 
 
-async def pretend_listing(facts: dict[str, str | None]) -> Listing:
+async def pretend_listing(facts: dict[str, str | None], *, search_web: bool = False) -> Listing:
     name = facts["product_name"] or ""
     start_log(name, [e for e in box_log.get([]) if e["doing"] == "Reading the label"])
-    async with step("Haiku", "Writing the listing") as entry:
+    doing = "Searching the web for what's missing" if search_web else "Writing the listing"
+    async with step("Haiku", doing) as entry:
         entry["result"] = f"Search eBay sales for “{name}”"
     return Listing(
         product=name,
@@ -133,7 +134,7 @@ async def pretend_listing(facts: dict[str, str | None]) -> Listing:
     )
 
 
-async def pretend_fields(_: Listing, rules: CategoryRules) -> dict[str, str | None]:
+async def pretend_fields(_: Listing, rules: CategoryRules, **__: object) -> dict[str, str | None]:
     if not rules.required:
         return {}
     async with step("Haiku", "Filling in the fields eBay requires") as entry:

@@ -6,7 +6,8 @@ from typing import Any
 
 import garage_ebay
 from evals.prices import report
-from garage_ebay.services.claude import Listing, fill_fields, write_listing
+from garage_ebay.services.claude import Listing
+from garage_ebay.services.research import complete_fields, complete_listing
 from garage_ebay.services.specifics import CategoryRules, as_rules, fit_specifics
 
 DATA_FILE = Path(garage_ebay.__file__).parent / "data/category-fields.json.gz"
@@ -41,6 +42,13 @@ FIELD_CASES: list[dict[str, Any]] = [
         "category_id": "175686",
         "fields": {"Compatible Brand": None},
     },
+    {
+        "name": "Fields: an HP plotter belt that names no brand",
+        "product_name": "7QR88-67083 Belt with Pulley SVC (service part)",
+        "category_id": "170599",
+        "brand": "HP",
+        "fields": {"MPN": "7QR88-67083"},
+    },
 ]
 
 
@@ -52,13 +60,16 @@ def all_rules() -> dict[str, CategoryRules]:
 
 async def fill_in(listing: Listing, category_id: str | None) -> dict[str, str | None]:
     rules = all_rules().get(category_id or "", as_rules([], {}))
-    return fit_specifics(rules, await fill_fields(listing, rules))
+    return fit_specifics(rules, await complete_fields(listing, rules))
 
 
 async def check_fields(case: dict[str, Any]) -> bool:
-    listing = await write_listing({"product_name": case["product_name"], "condition": "new"})
+    facts: dict[str, str | None] = {"product_name": case["product_name"], "condition": "new"}
+    listing, category_id = await complete_listing(facts)
     filled = await fill_in(listing, case["category_id"])
     results = {name: filled.get(name) == value for name, value in case["fields"].items()}
+    if brand := case.get("brand"):
+        results |= {"brand": listing.brand == brand, "category": category_id == case["category_id"]}
     return report(
         case["name"], results, f"Category: {listing.category_path}", f"Filled in: {filled}"
     )

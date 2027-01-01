@@ -13,7 +13,7 @@ from garage_ebay.config import get_settings
 from garage_ebay.models import Condition
 from garage_ebay.services import claude, market, sites
 from garage_ebay.services.categories import match_category
-from garage_ebay.services.claude import write_listing
+from garage_ebay.services.research import complete_listing
 
 
 def refuse(request: httpx.Request) -> httpx.Response:
@@ -57,9 +57,9 @@ def mocked_sales(case: dict[str, Any]) -> Iterator[None]:
 async def check_end_to_end(case: dict[str, Any]) -> bool:
     expected = case["end_to_end"]
     facts = {"product_name": expected["product_name"], "condition": case["condition"]}
-    listing = await write_listing(facts)
-    category = match_category(listing.category_path or "")
-    filled = await fill_in(listing, category.id if category else None)
+    listing, category_id = await complete_listing(facts)
+    filled = await fill_in(listing, category_id)
+    right_category = match_category(expected["category"])
     with mocked_sales(case):
         evidence = await market.recent_sales(listing.search or "", Condition(case["condition"]))
     comparison = {
@@ -72,7 +72,7 @@ async def check_end_to_end(case: dict[str, Any]) -> bool:
     results = {
         "title": verdict.title_accurate and len(listing.title) <= 80,
         "description": verdict.description_accurate,
-        "category": category == match_category(expected["category"]),
+        "category": right_category is not None and category_id == right_category.id,
         "required fields": all(filled.values()),
         "price": is_fair(case, decision.price),
     }

@@ -58,7 +58,10 @@ class FakeClaude:
             brand="Sony",
             item_type="Headphones",
         )
+        self.searched_listing: claude.Listing | None = None
+        self.listing_searches: list[bool] = []
         self.fields: dict[str, str] = {}
+        self.searched_fields: dict[str, str] = {}
         self.bad_rows: list[int] = []
         self.unsure = 0
         self.searches: list[bool] = []
@@ -81,17 +84,20 @@ class FakeClaude:
             self.photos.append(photos)
             return self.label
         self.facts.append(facts)
+        search_web = "tools" in options
         if answer is claude.Listing:
-            return self.listing
+            self.listing_searches.append(search_web)
+            return (search_web and self.searched_listing) or self.listing
         if answer is claude.FilledFields:
-            filled = [claude.FilledField(name=k, value=v) for k, v in self.fields.items()]
+            fields = self.searched_fields if search_web else self.fields
+            filled = [claude.FilledField(name=k, value=v) for k, v in fields.items()]
             return claude.FilledFields(fields=filled)
         if answer is claude.BadMatches:
             bad = [claude.BadMatch(row=row, reason="For parts") for row in self.bad_rows]
             return claude.BadMatches(bad_matches=bad)
         if isinstance(self.price, Exception):
             raise self.price
-        self.searches.append("tools" in options)
+        self.searches.append(search_web)
         unsure = len(self.searches) <= self.unsure
         return self.price.model_copy(update={"confident": False} if unsure else {})
 
@@ -571,3 +577,29 @@ def test_haiku_fills_in_the_fields_of_the_category(
     assert body["category_id"] == "11197"
     assert fake.facts[1]["required"] == ["Compatible Brand"]
     assert (body["specifics"], body["status"]) == (specifics, status)
+
+
+def test_haiku_searches_the_web_only_for_what_is_missing(
+    client: TestClient, session: Session, item: Item, sites: FakeSites, fake: FakeClaude
+) -> None:
+    sites.replies[RECENT] = [recent(180, 190, 200)]
+    found = {"brand": "HP", "category_path": PRINTER_TRAYS}
+    fake.listing = fake.listing.model_copy(update=dict.fromkeys(found))
+    fake.searched_listing = fake.listing.model_copy(update={**found, "item_type": None})
+    fake.searched_fields = {"Compatible Brand": "For HP"}
+
+    body = research_box(client, session, item)
+
+    assert fake.listing_searches == [False, True]
+    assert (body["brand"], body["item_type"], body["category_id"]) == ("HP", "Headphones", "11197")
+    assert (body["specifics"], body["status"]) == ({"Compatible Brand": "For HP"}, "ready")
+
+
+def test_a_complete_listing_needs_no_web_search(
+    client: TestClient, session: Session, item: Item, sites: FakeSites, fake: FakeClaude
+) -> None:
+    sites.replies[RECENT] = [recent(180, 190, 200)]
+
+    research_box(client, session, item)
+
+    assert fake.listing_searches == [False]

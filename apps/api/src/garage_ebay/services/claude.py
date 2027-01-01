@@ -57,8 +57,8 @@ sell every box.
   it. Use null if you can't tell which product it is. Never guess.
 - If the label names the product, answer from the label. If it only has a model or part number,
   search the web for that number, at most 3 times, and stop at the first clear answer.
-- Many boxes hold HP or HPE parts. Their part numbers look like 652583-B21 or 653957-001. Don't
-  mistake serial numbers, dates or tracking numbers for part numbers.
+- Many boxes hold HP or HPE parts. Their part numbers look like 652583-B21, 653957-001 or
+  J8J70-67906. Don't mistake serial numbers, dates or tracking numbers for part numbers.
 - condition: new, meaning sealed and never opened, unless the box says otherwise. Use used if it
   says used, refurbished, renewed or remanufactured, open_box if it says opened, and for_parts if
   it says broken or for parts.
@@ -76,17 +76,34 @@ facts.
   condition, color and descriptions. If the product has a part number, use only the brand and that
   number.
 - title: at most 80 characters, eBay style: brand, model, key attributes, condition. No hype.
-- paragraphs: two to four short plain-text paragraphs without HTML. State only what the facts show.
+- paragraphs: two to four short plain-text paragraphs without HTML. State only what the facts, or a
+  web page you found, show.
   Never claim that an item is tested, complete, sealed or authentic unless they say so. Don't
   mention prices or shipping.
 - category_path: the full eBay US category path down to the leaf, written like
-  "Consumer Electronics > Portable Audio & Headphones > Headphones". Use null if you are unsure.
+  "Consumer Electronics > Portable Audio & Headphones > Headphones".
   For computers, servers, networking and their parts, pick from the list below. Never make one up.
   Each line is a group, then its leaves. Write "{COMPUTERS} > group > leaf".
-- brand: the maker's name alone, such as "HP". Use "Unbranded" if the facts say it has none, or null
-  if you can't tell.
+  If a part fits none of its group's leaves, use the group's "Other" leaf.
+- brand: the maker's name alone, such as "HP". Use "Unbranded" if the facts say it has none.
 - item_type: what kind of product it is, in one to four words, the way eBay's Type filter says it,
-  such as "DDR4 SDRAM", "All-In-One Printer" or "Internal Hard Drive". Use null if you can't tell.
+  such as "DDR4 SDRAM", "All-In-One Printer" or "Internal Hard Drive".
+
+NEVER LEAVE category_path, brand OR item_type BLANK UNLESS YOU HAVE TRIED EVERYTHING. A blank stops
+the box from being sold. Null is the LAST RESORT. Work through these in order:
+1. The facts.
+2. Your memory: what you already know about this product, its part number and who makes parts
+   numbered like that. RELY ON THIS.
+3. The web search tool, if you have it. The owner pays for every search, so NEVER search for
+   something you already know. Search only when 1 and 2 can't fill a blank, and always before you
+   leave one. Search for the part number, then for the product, at most 3 times, and stop as soon as
+   you can tell all three. Parts sellers often group parts by the brand or machine they are for.
+- item_type is almost never null: the product's own name says what it is.
+- category_path is almost never null for a product you recognize: pick the closest one.
+- If the facts, a web page or what you know says which machine this part fits, that is enough. Put
+  it in the title and paragraphs.
+- NEVER make up a brand or a machine with nothing behind it. A wrong one gets the box returned.
+  Without the search tool, use null for a brand you aren't sure of: you get another try with it.
 {DATA_ONLY}
 {COMPUTERS}:
 {list_categories(COMPUTERS)}
@@ -96,13 +113,19 @@ FIELDS_PROMPT = f"""
 You fill in eBay's item fields for one listing. You get the item, the fields eBay requires for its
 category, and eBay's suggested values for each field.
 
-- State only what the item's facts show or what follows directly from the product itself. Never
-  guess. Leave out every field you can't tell, even a required one: the owner fills it in.
+- NEVER LEAVE A REQUIRED FIELD OUT UNLESS YOU HAVE TRIED EVERYTHING. A missing one stops the box
+  from being sold. Use the item's facts first, then RELY ON YOUR MEMORY of this exact product.
+- Never make a value up. A wrong one gets the box returned. Leave out optional fields you can't
+  tell.
 - Use one of eBay's suggested values, copied exactly, whenever one fits. Write your own short value
   only if none fits. A field takes one value of at most 65 characters.
 - Compatible Brand is the brand of the machine that the part fits. A part made by HP fits HP
   machines, so it gets "For HP" if eBay suggests that.
 - MPN is the maker's part number, such as "J8J70-67906".
+- If you have the web search tool, the owner pays for every search, so NEVER search for something
+  you already know. Search only when the facts and your memory can't fill a required field, and
+  always before you leave one out. Search for this exact product, at most 3 times, and stop as soon
+  as you can fill every required field in.
 {DATA_ONLY}"""
 
 MATCH_PROMPT = f"""
@@ -205,16 +228,22 @@ async def read_label(photos: Sequence[bytes]) -> Label:
     return await ask(HAIKU, Label, LABEL_PROMPT, {}, photos, tools=[WEB_SEARCH])
 
 
-async def write_listing(facts: dict[str, str | None]) -> Listing:
-    return await ask(HAIKU, Listing, LISTING_PROMPT, facts)
+def web_tools(search_web: bool) -> dict[str, Any]:
+    return {"tools": [WEB_SEARCH]} if search_web else {}
 
 
-async def fill_fields(listing: Listing, rules: CategoryRules) -> dict[str, str | None]:
+async def write_listing(facts: dict[str, str | None], *, search_web: bool = False) -> Listing:
+    return await ask(HAIKU, Listing, LISTING_PROMPT, facts, **web_tools(search_web))
+
+
+async def fill_fields(
+    listing: Listing, rules: CategoryRules, *, search_web: bool = False
+) -> dict[str, str | None]:
     if not (rules.required or rules.suggestions):
         return {}
     item = listing.model_dump(include={"product", "title", "paragraphs", "brand", "item_type"})
     facts = {"item": item, **rules.model_dump()}
-    answer = await ask(HAIKU, FilledFields, FIELDS_PROMPT, facts)
+    answer = await ask(HAIKU, FilledFields, FIELDS_PROMPT, facts, **web_tools(search_web))
     return {field.name: field.value for field in answer.fields}
 
 
@@ -257,8 +286,7 @@ async def decide_price(
     if live_total is not None:
         facts["for_sale_now"] = [row for row in evidence if "sold_on" not in row]
         facts["live_total"] = live_total
-    options: dict[str, Any] = {"tools": [WEB_SEARCH]} if search_web else {}
-    return await ask(HAIKU, PriceDecision, PRICE_PROMPT, facts, **options)
+    return await ask(HAIKU, PriceDecision, PRICE_PROMPT, facts, **web_tools(search_web))
 
 
 def as_image(photo: bytes) -> dict[str, str]:

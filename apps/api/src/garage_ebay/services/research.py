@@ -36,7 +36,7 @@ from garage_ebay.services.photos import read_labels
 from garage_ebay.services.pricing import RECENT, enough_sales, to_cents
 from garage_ebay.services.queue import claim, mark_failed, put_back
 from garage_ebay.services.sites import SiteBusyError, SiteUnavailableError
-from garage_ebay.services.specifics import find_rules, fit_specifics
+from garage_ebay.services.specifics import CategoryRules, find_rules, fit_specifics
 from garage_ebay.tracing import tracer
 
 NO_PRICE = "No price found for this product or a similar one."
@@ -79,11 +79,33 @@ async def research_box(item_id: uuid.UUID) -> None:
     await in_session(save_price, item_id, findings, decision)
 
 
-async def describe(item_id: uuid.UUID, box: Box) -> Findings:
-    listing = await write_listing(box.facts)
+async def complete_listing(
+    facts: dict[str, str | None], category_id: str | None = None
+) -> tuple[Listing, str | None]:
+    listing = await write_listing(facts)
+    category_id = category_id or await find_category(listing)
+    if listing.brand and listing.item_type and category_id:
+        return listing, category_id
+    searched = await write_listing(facts, search_web=True)
+    filled = {name: value or getattr(listing, name) for name, value in searched}
+    return Listing(**filled), category_id or await find_category(searched)
+
+
+async def find_category(listing: Listing) -> str | None:
     category = await run_in_threadpool(match_category, listing.category_path or "")
-    category_id = box.category_id or (category.id if category else None)
-    specifics = await fill_fields(listing, await in_session(find_rules, category_id))
+    return category.id if category else None
+
+
+async def complete_fields(listing: Listing, rules: CategoryRules) -> dict[str, str | None]:
+    filled = await fill_fields(listing, rules)
+    if all(filled.get(name) for name in rules.required):
+        return filled
+    return filled | await fill_fields(listing, rules, search_web=True)
+
+
+async def describe(item_id: uuid.UUID, box: Box) -> Findings:
+    listing, category_id = await complete_listing(box.facts, box.category_id)
+    specifics = await complete_fields(listing, await in_session(find_rules, category_id))
     findings = Findings(product=listing.product, search=listing.search, condition=box.condition)
     await in_session(save_listing, item_id, listing, category_id, specifics, findings)
     return findings

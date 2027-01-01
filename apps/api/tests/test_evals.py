@@ -9,7 +9,7 @@ from evals import __main__ as evals
 from evals import fields, judge, labels, prices
 from garage_ebay.models import Condition
 from garage_ebay.services import claude
-from garage_ebay.services.categories import match_category
+from garage_ebay.services.categories import load_categories, match_category
 
 END_TO_END = evals.CASES[0]["end_to_end"]
 LABEL_PRODUCT = "HP 653957-001 600GB"
@@ -34,7 +34,7 @@ class FakeClaude:
         self.calls[answer] += 1
         if answer is claude.Label:
             return claude.Label(product=LABEL_PRODUCT, condition=Condition.NEW)
-        assert "tools" not in options
+        assert "tools" not in options or answer is claude.FilledFields
         if answer is judge.ReasoningVerdict:
             unsound = self.judge_is_strict and facts["reasoning"] == prices.UNSOUND
             return judge.ReasoningVerdict(explanation="Fine.", sound=not unsound)
@@ -48,15 +48,16 @@ class FakeClaude:
             filled = [claude.FilledField(name=k, value=v) for k, v in values.items() if v]
             return claude.FilledFields(fields=filled)
         if answer is claude.Listing:
-            if any(c["product_name"] == facts["product_name"] for c in fields.FIELD_CASES):
+            by_name = {c["product_name"]: c for c in fields.FIELD_CASES}
+            if known := by_name.get(facts["product_name"]):
                 return claude.Listing(
                     product=facts["product_name"],
                     search="",
                     title=facts["product_name"],
                     paragraphs=[],
-                    category_path=None,
-                    brand=None,
-                    item_type=None,
+                    category_path=load_categories()[known["category_id"]].path,
+                    brand="HP",
+                    item_type="Part",
                 )
             if facts["product_name"] == LABEL_PRODUCT:
                 return claude.Listing(
@@ -111,8 +112,8 @@ def run_evals(*words: str) -> str | None:
     ("words", "calls"),
     [
         ([], 13),
-        (["all"], 177),
-        (["fields"], 10),
+        (["all"], 180),
+        (["fields"], 13),
         (["end", "to", "end"], 6),
         (["parts"], 9),
         (["label"], 105),
