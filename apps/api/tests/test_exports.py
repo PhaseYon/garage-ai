@@ -215,7 +215,7 @@ def test_a_live_row_has_everything_ebay_requires(add: AddItem) -> None:
         "*Quantity": "1",
         "*Location": "Springfield, IL",
         "ShippingType": "Flat",
-        "ShippingService-1:Option": "USPSPriority",
+        "ShippingService-1:Option": "USPSParcel",
         "ShippingService-1:Cost": "0.00",
         "*DispatchTimeMax": "3",
         "*ReturnsAcceptedOption": "ReturnsAccepted",
