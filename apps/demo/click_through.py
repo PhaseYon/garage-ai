@@ -122,8 +122,18 @@ def check_scanning(app: Frame) -> None:
         see(app, "Is the text sharp?")
         button(app, "Retake photo").click()
         take_photo(app, "Photograph the label")
-    with step(app, "add a second label photo to the same box"):
+    with step(app, "the flashlight stays on for the next label until it's switched off"):
+        flashlight = button(app, "Flashlight")
+        button(app, "Retake photo").click()
+        flashlight.click()
+        expect(flashlight).to_have_attribute("aria-pressed", "true")
+        take_photo(app, "Photograph the label")
+        expect(flashlight).to_be_hidden()
         button(app, "Add another").click()
+        expect(flashlight).to_have_attribute("aria-pressed", "true")
+        flashlight.click()
+        expect(flashlight).to_have_attribute("aria-pressed", "false")
+    with step(app, "add a second label photo to the same box"):
         see(app, "1 of up to 5 taken for this box.")
         take_photo(app, "Photograph another label")
         with app.page.expect_response("**/scan") as scanned:

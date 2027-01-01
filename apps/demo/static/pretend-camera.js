@@ -1,5 +1,6 @@
 if (window.parent !== window) {
   const images = new Map();
+  let flashlight = false;
 
   const sample = (name) => {
     if (!images.has(name)) {
@@ -40,7 +41,13 @@ if (window.parent !== window) {
     const stream = canvas.captureStream(20);
     const [track] = stream.getVideoTracks();
     const stop = track.stop.bind(track);
+    track.getCapabilities = () => ({ torch: true });
+    track.getSettings = () => ({ torch: flashlight });
+    track.applyConstraints = async ({ advanced }) => {
+      flashlight = advanced[0].torch;
+    };
     track.stop = () => {
+      flashlight = false;
       clearInterval(timer);
       stop();
     };

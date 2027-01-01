@@ -1,3 +1,12 @@
+declare global {
+  interface MediaTrackCapabilities {
+    torch?: boolean | boolean[];
+  }
+  interface MediaTrackConstraintSet {
+    torch?: boolean;
+  }
+}
+
 const KEEP_OPEN_MS = 1000;
 
 let opening: Promise<MediaStream> | undefined;
@@ -24,6 +33,21 @@ export function closeCamera(): void {
     );
     opening = undefined;
   }, KEEP_OPEN_MS);
+}
+
+export function readFlashlight(stream: MediaStream): boolean | undefined {
+  const track = stream.getVideoTracks()[0];
+  const canSwitch = [track?.getCapabilities?.().torch].flat().includes(true);
+  return canSwitch ? !!track?.getSettings().torch : undefined;
+}
+
+export async function switchFlashlight(on: boolean): Promise<void> {
+  const stream = await openCamera();
+  await stream
+    .getVideoTracks()[0]
+    ?.applyConstraints({ advanced: [{ torch: on }] })
+    .catch(() => undefined);
+  if (readFlashlight(stream) !== on) throw new Error("The flashlight didn’t work. Try again.");
 }
 
 export async function takePhoto(video: HTMLVideoElement): Promise<File> {

@@ -5,6 +5,7 @@ const PATHS = {
   exports: "M12 15V4M8 8l4-4 4 4M5 13v6h14v-6",
   back: "M20 12H5M11 6l-6 6 6 6",
   box: "M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8",
+  flashlight: "M7 3h10v4l-3 4v10h-4V11L7 7zM7 7h10M12 13v2",
   noCamera: "M4 8h3l2-3h6l2 3h3v11H4zM12 10a3 3 0 1 0 0 6 3 3 0 0 0 0-6M3 3l18 18",
 };
 

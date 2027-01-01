@@ -35,7 +35,9 @@ export function TakePhoto({
   const [cameraFailed, setCameraFailed] = useState(false);
   const shutter = useAction();
   const liveCamera = useBrowserCheck(canUseLiveCamera) && isPhone && !cameraFailed;
-  const { video, live } = useLiveCamera(liveCamera, () => setCameraFailed(true));
+  const { video, live, flashlight, toggleFlashlight } = useLiveCamera(liveCamera, () =>
+    setCameraFailed(true),
+  );
 
   useEffect(() => () => URL.revokeObjectURL(photo?.url ?? ""), [photo]);
 
@@ -54,6 +56,18 @@ export function TakePhoto({
             <LiveVideo video={video} live={live} label="Live camera. Point it at the box." />
           ) : (
             <Icon name="box" large />
+          )}
+          {liveCamera && !photo && flashlight !== undefined && (
+            <Button
+              variant="plain"
+              aria-label="Flashlight"
+              aria-pressed={flashlight}
+              disabled={shutter.busy}
+              className="absolute top-3 right-3 rounded-full bg-white aria-pressed:bg-accent aria-pressed:text-white"
+              onClick={() => shutter.run(toggleFlashlight)}
+            >
+              <Icon name="flashlight" />
+            </Button>
           )}
           {photo && (
             <Image src={photo.url} alt="Your photo" fill unoptimized className="bg-fill object-contain" />

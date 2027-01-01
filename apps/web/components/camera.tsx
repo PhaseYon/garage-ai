@@ -1,11 +1,12 @@
 "use client";
 
 import { type RefObject, useEffect, useEffectEvent, useRef, useState } from "react";
-import { closeCamera, openCamera } from "@/lib/camera";
+import { closeCamera, openCamera, readFlashlight, switchFlashlight } from "@/lib/camera";
 
 export function useLiveCamera(enabled: boolean, onFail: () => void) {
   const video = useRef<HTMLVideoElement>(null);
   const [live, setLive] = useState(false);
+  const [flashlight, setFlashlight] = useState<boolean>();
   const fail = useEffectEvent(onFail);
 
   useEffect(() => {
@@ -17,6 +18,7 @@ export function useLiveCamera(enabled: boolean, onFail: () => void) {
       video.current.srcObject = stream;
       await video.current.play();
       setLive(true);
+      setFlashlight(readFlashlight(stream));
     };
     start().catch(() => {
       if (!stopped) fail();
@@ -27,7 +29,12 @@ export function useLiveCamera(enabled: boolean, onFail: () => void) {
     };
   }, [enabled]);
 
-  return { video, live };
+  const toggleFlashlight = async () => {
+    await switchFlashlight(!flashlight);
+    setFlashlight(!flashlight);
+  };
+
+  return { video, live, flashlight, toggleFlashlight };
 }
 
 export function LiveVideo({
