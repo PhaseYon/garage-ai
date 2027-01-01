@@ -108,7 +108,7 @@ export default function HomePage() {
       <main className="grid grid-cols-1 gap-24 pb-24 lg:gap-36">
         <div className="grid grid-cols-1 gap-6 lg:gap-7">
           <div className="grid gap-3">
-            <h1 className="text-[2.5rem]/11 tracking-tight text-balance md:text-5xl/14 lg:text-[3.5rem]/16">
+            <h1 className="text-[1.9rem]/9 tracking-tight text-balance md:text-5xl/14 lg:text-[3.5rem]/16">
               From a box in the garage to a listing on eBay
             </h1>
             <p className="text-soft lg:text-xl/8">

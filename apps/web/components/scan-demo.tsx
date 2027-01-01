@@ -1,8 +1,10 @@
 "use client";
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { DONE_TAP } from "@/lib/stickman";
 import { Icon } from "./icon";
 import { Barcode, Phone, SampleBox } from "./sample-box";
+import { Stickman } from "./stickman";
 
 const NAME = "HP 653957-001 600GB SAS 2.5in Hard Drive New";
 const PRICE = "$60";
@@ -52,17 +54,66 @@ function Appear({
   );
 }
 
+function Tag({ className, children }: { className: string; children: ReactNode }) {
+  return (
+    <span
+      className={`flex items-center gap-2 rounded-full bg-white px-3 py-1 text-sm/5 font-medium text-accent ${className}`}
+    >
+      {children}
+    </span>
+  );
+}
+
 function CameraScene() {
   return (
     <div className="flex h-full flex-col bg-white p-3">
       <div className="relative grid flex-1 place-items-center overflow-hidden rounded-3xl bg-[#d9dce2]">
         <span className="absolute inset-x-0 bottom-0 h-2/5 bg-[#c3c7cf]" />
         <SampleBox className="relative w-52 animate-focus" />
-        <span className="absolute inset-0 animate-flash bg-white opacity-0" />
+        {[1.6, 3.6].map((at) => (
+          <span
+            key={at}
+            className="absolute inset-0 animate-flash bg-white opacity-0"
+            style={{ animationDelay: `${at}s` }}
+          />
+        ))}
       </div>
-      <p className="pt-4 text-center text-lg font-light">Photograph the label</p>
-      <span className="mx-auto mt-3 mb-4 grid size-16 animate-press place-items-center rounded-full border-4 border-accent">
+      <div className="relative pt-4 text-center text-lg font-light">
+        <p>Photograph the label</p>
+        <Appear after={2.5} className="absolute inset-x-0 bottom-0 bg-white">
+          Now the closed box
+        </Appear>
+      </div>
+      <span
+        className="mx-auto mt-3 mb-4 grid size-16 animate-press place-items-center rounded-full border-4 border-accent"
+        style={{ animationDelay: "1.4s", animationIterationCount: 2 }}
+      >
         <span className="size-11 rounded-full bg-accent" />
+      </span>
+    </div>
+  );
+}
+
+function NumberScene() {
+  return (
+    <div className="flex h-full flex-col p-3">
+      <div className="relative grid flex-1 place-items-center overflow-hidden rounded-3xl bg-fill">
+        <span className="animate-pop text-[7rem]/none font-light tabular-nums">12</span>
+        <Appear
+          after={DONE_TAP - 4.8}
+          className="absolute inset-0 grid place-items-center bg-fill text-white"
+        >
+          <span className="rounded-full bg-accent p-5">
+            <Icon name="check" className="size-14" />
+          </span>
+        </Appear>
+      </div>
+      <p className="pt-4 text-center text-base font-light">Write this number on the box</p>
+      <span
+        className="mt-4 mb-4 grid h-12 animate-press place-items-center rounded-full bg-accent font-medium text-white"
+        style={{ animationDelay: `${DONE_TAP - 5.2}s` }}
+      >
+        Done
       </span>
     </div>
   );
@@ -163,7 +214,7 @@ function ReadyScene() {
           </Appear>
         ))}
       </dl>
-      <span className="mt-auto grid h-12 shrink-0 animate-press place-items-center rounded-full bg-accent font-medium text-white [animation-delay:3.8s]">
+      <span className="mt-auto grid h-12 shrink-0 animate-press place-items-center rounded-full bg-accent font-medium text-white [animation-delay:7.2s]">
         Export
       </span>
     </div>
@@ -176,7 +227,7 @@ function EbayScene() {
       <div className="mx-auto grid w-52 animate-send gap-1 rounded-2xl bg-white p-4 text-center">
         <Icon name="exports" className="mx-auto size-8 text-accent" />
         <span className="font-medium">ebay-batch-7.csv</span>
-        <span className="text-sm text-soft">12 boxes, one file</span>
+        <span className="text-sm text-soft">3 boxes, one file</span>
       </div>
       <Appear after={2.2} className="grid gap-3 rounded-2xl bg-white p-4">
         <p className="flex items-center gap-2 font-medium text-accent">
@@ -193,7 +244,7 @@ function EbayScene() {
         </p>
       </Appear>
       <Appear after={3.2} className="text-center text-sm text-soft">
-        and the 11 others in the file
+        and the 2 others in the file
       </Appear>
     </div>
   );
@@ -203,45 +254,59 @@ const SCENES = [
   {
     name: "Photo",
     title: "Photograph the label",
-    text: "No label? Type the name. Then write a number on the box, so you can find it when it sells.",
+    text: "Then the closed box. No label? Type the name instead.",
     seconds: 5,
     screen: <CameraScene />,
   },
   {
-    name: "Label",
-    title: "Claude works out what it is",
-    text: "It reads the brand and part number, and searches the web for what the label leaves out.",
-    seconds: 7,
+    name: "Write",
+    title: "Write its number on the box",
+    text: "That’s how you find it again when it sells.",
+    seconds: 4.5,
+    screen: <NumberScene />,
+  },
+  {
+    name: "Shelf",
+    title: "Put it away, and you’re done",
+    text: "Claude is already reading the label and looking up what it is.",
+    seconds: 6.5,
+    isBehind: true,
     screen: <LabelScene />,
   },
   {
-    name: "Sales",
-    title: "It checks what people really paid",
-    text: "Broken ones, wrong models and bundles don’t count. You can open every sale behind a price.",
+    name: "Next",
+    title: "Start on the next box",
+    text: "The first one is being compared with what people really paid. Broken ones don’t count.",
     seconds: 8,
+    isBehind: true,
     screen: <SalesScene />,
   },
   {
-    name: "Listing",
-    title: "The listing is written for you",
-    text: "Title, description, category and price. Here that’s 20% under the market, and you choose the discount.",
-    seconds: 7,
+    name: "Price",
+    title: "Priced while you kept going",
+    text: "The listing is written too. This one is 20% under the market, and you choose the discount.",
+    seconds: 8,
+    isBehind: true,
     screen: <ReadyScene />,
   },
   {
     name: "eBay",
-    title: "Every box goes up in one file",
-    text: "Upload it to eBay yourself. Listings go live a day later, so there’s time to stop one.",
-    seconds: 7,
+    title: "Send them all in one file",
+    text: "You upload it to eBay. Listings go live a day later, so there’s time to stop one.",
+    seconds: 6.5,
     screen: <EbayScene />,
   },
 ];
+
+const startOf = (index: number) =>
+  SCENES.slice(0, index).reduce((total, { seconds }) => total + seconds, 0);
 
 export function ScanDemo() {
   const [current, setCurrent] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [round, setRound] = useState(0);
   const stage = useRef<HTMLElement>(null);
+  const clock = useRef<HTMLSpanElement>(null);
   const scene = SCENES[current];
   const isOver = current === SCENES.length - 1 && !isPlaying;
 
@@ -279,12 +344,17 @@ export function ScanDemo() {
     <section
       ref={stage}
       aria-label="Demo"
-      className="grid grid-cols-1 gap-x-8 gap-y-5 overflow-hidden rounded-4xl bg-accent p-5 text-white md:p-10 lg:grid-cols-[minmax(0,1fr)_auto] lg:grid-rows-[1fr_auto] lg:gap-y-0 lg:px-14 lg:pr-20"
+      className="grid grid-cols-1 gap-x-8 gap-y-5 overflow-hidden rounded-4xl bg-accent p-5 text-white md:p-10 lg:grid-cols-[minmax(0,1fr)_auto] lg:grid-rows-[auto_1fr_auto] lg:gap-y-4 lg:px-14 lg:pr-20"
     >
-      <div aria-live="polite" className="min-h-40 max-lg:order-1 md:min-h-28">
+      <div aria-live="polite" className="min-h-40 max-lg:order-1 md:min-h-24 lg:min-h-30">
         <div key={current} className="animate-appear">
-          <h2 className="max-w-xl text-3xl/9 text-balance lg:text-6xl/17">{scene.title}</h2>
-          <p className="max-w-md pt-3 text-white/80 lg:pt-6 lg:text-xl/8">{scene.text}</p>
+          <h2 className="text-3xl/9 text-balance lg:text-5xl/14">{scene.title}</h2>
+          <p className="max-w-xl pt-2 text-white/80 lg:text-lg/7">{scene.text}</p>
+        </div>
+      </div>
+      <div className="relative aspect-[560/254] lg:aspect-auto">
+        <div className="absolute inset-0">
+          <Stickman clock={clock} start={startOf(current)} seconds={scene.seconds} />
         </div>
       </div>
       <div
@@ -292,22 +362,27 @@ export function ScanDemo() {
         data-paused={isPlaying ? undefined : ""}
         className="demo-clock contents"
       >
-        <div className="demo-phone flex justify-center lg:row-span-2">
+        <div className="demo-phone relative flex justify-center lg:col-start-2 lg:row-span-3 lg:row-start-1">
           <Phone>{scene.screen}</Phone>
+          <Tag className="absolute -top-3 shadow-[0_0.25rem_1rem_#00000030]">
+            {scene.isBehind && <span className="size-2 animate-pulse rounded-full bg-accent" />}
+            {scene.isBehind ? "In the background" : "Your phone"}
+          </Tag>
         </div>
         <div className="grid gap-3 self-end max-lg:order-2">
-          <ol className="flex gap-2">
+          <ol className="flex gap-1.5 md:gap-2">
             {SCENES.map(({ name, seconds }, index) => (
               <li key={name} className="flex-1">
                 <button
                   type="button"
                   aria-current={index === current ? "step" : undefined}
-                  className="grid min-h-12 w-full cursor-pointer content-start gap-2 pt-3 text-left text-sm text-white/80 hover:text-white aria-[current]:font-semibold aria-[current]:text-white"
+                  className="grid min-h-12 w-full cursor-pointer content-start gap-2 pt-3 text-left text-[0.8125rem]/5 text-white/80 md:text-sm hover:text-white aria-[current]:font-semibold aria-[current]:text-white"
                   onClick={() => show(index)}
                 >
                   <span className="h-1 overflow-hidden rounded-full bg-white/25">
                     {index <= current && (
                       <span
+                        ref={index === current ? clock : undefined}
                         className={`block h-full rounded-full bg-white ${index === current ? "origin-left animate-fill" : ""}`}
                         style={{ animationDuration: `${seconds}s` }}
                         onAnimationEnd={finish}

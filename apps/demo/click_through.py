@@ -653,7 +653,14 @@ def check_simulation(page: Page, app: Frame) -> None:
 
 def check_homepage(page: Page) -> None:
     with step(page.main_frame, "the homepage demo plays by itself, from the photo to eBay"):
-        for text in ("Server hard drive", re.compile("not counted"), "$60", "Scheduled on eBay"):
+        for text in (
+            "Your phone",
+            "In the background",
+            "Server hard drive",
+            re.compile("not counted"),
+            "$60",
+            "Scheduled on eBay",
+        ):
             see(page, text, RESEARCH_MS)
         expect(button(page, "Play again")).to_be_visible(timeout=RESEARCH_MS)
     with step(page.main_frame, "a visitor can jump to a step and pause there"):
@@ -662,7 +669,7 @@ def check_homepage(page: Page) -> None:
         page.wait_for_timeout(6_000)
         see(page, "Photograph the label")
         press(page, "Play")
-        see(page, "Claude works out what it is")
+        see(page, "Write its number on the box")
     with step(page.main_frame, "the homepage answers questions"):
         page.get_by_text("Am I charged for anything?").click()
         see(page, re.compile("invite only right now"))
