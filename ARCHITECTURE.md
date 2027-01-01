@@ -111,9 +111,9 @@ The photo of the closed box takes the same route into `photos/`, but nothing is 
 1. **Label:** `services/research.py` sends up to 5 label photos to Haiku in one call, which returns the product and its condition. This starts before the photo of the closed box is taken. It can search the web for a part number. If it can't tell, the app asks you and waits. A name typed on the Scan page skips this step.
 2. **Listing:** Haiku reads the product name and writes the title, description and category, and picks search words. Then it fills in the fields eBay requires. If the brand, type, category or a required field is still missing, it tries that part again with web search. This is saved straight away.
 3. **Sales:** SoldComps returns recent sales, and Haiku marks the bad matches by row number.
-4. **Price:** with at least 3 good sales in 60 days, Haiku decides the market price, explains it and says if it's confident.
-5. **More data:** with fewer sales, or if Haiku isn't confident, CompsAPI adds older sales and live listings, and Haiku tries again.
-6. **Web search:** if that isn't enough either, Haiku searches the web and reports every price for this exact product, in the currency on the page. Made-up pages are thrown out. `services/market.py` turns other currencies into dollars with Frankfurter's daily rates, and keeps similar products only when the exact one has no price anywhere. Then Haiku decides once more, and it has to name a price.
+4. **Older sales:** with fewer than 3 good sales in 60 days, CompsAPI adds older sales and live listings.
+5. **Web search:** for every box, Haiku searches the web at least once, and up to 10 times if that helps. It stops when it has good prices that agree. It reports every price for this exact product, in the currency on the page. Made-up pages are thrown out. `services/market.py` turns other currencies into dollars with Frankfurter's daily rates, and keeps similar products only when the exact one has no price anywhere. A search that takes over 90 seconds is cut off. With too few sales, it's tried again right away. If it still fails, a box that has any price goes on without it, and one without waits in the queue for another try.
+6. **Price:** Haiku decides the market price, explains it and says if it's confident. Recent sales count most, and asking prices least. If it isn't confident and step 4 was skipped, CompsAPI adds its data and Haiku decides once more. It has to name a price.
 7. **Your price:** `services/pricing.py` takes off the discount and works out the fees.
 
 **Shipping:** while the listing is written, Haiku searches the web for the packed weight and size. It may not answer from memory, and `services/claude.py` throws the answer away unless its page was in the search results. `services/shipping.py` looks up the postage in USPS's own price list, `data/ground-advantage.json`, for zone 6, a rough average distance. When USPS changes its prices, add another entry with its start date. The market price already includes shipping, so the estimate only lowers "You'd make".
@@ -130,7 +130,8 @@ The app refreshes every 5 seconds while a box is being priced, and every 30 seco
 | --- | --- |
 | A site's limit for the minute is used up | The next request waits its turn. The counters are in Postgres, so every Lambda shares them |
 | A site still says "too many requests" | The box goes back in the queue until the site allows more. After 3 tries it's marked failed |
-| A sold-price site is down or out of requests for the month | The other site is used. If that isn't enough, Haiku may search the web up to 3 times |
+| A sold-price site is down or out of requests for the month | The other site and the web search are used |
+| A web search is slow or fails while writing the listing | The box goes on with what Haiku already knows, and you can fill in the rest with Edit |
 | Pricing fails | The title and description are kept, and you type a price with Edit |
 | Pricing stops partway | A few minutes later another try starts from the last saved step. After 3 tries it's marked failed |
 | SQS delivers a box twice | The second one sees that the box is taken or finished, and stops |

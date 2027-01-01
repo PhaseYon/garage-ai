@@ -181,6 +181,7 @@ class Findings(BaseModel):
     has_recent: bool = False
     has_older: bool = False
     live_total: int | None = None
+    has_web: bool = False
 
 
 class PriceRunRead(FromRow):

@@ -19,7 +19,7 @@ from garage_ebay.db import in_session
 from garage_ebay.lambdas import pricing
 from garage_ebay.models import Condition, Garage, Item, ItemStatus, Photo, ResearchState
 from garage_ebay.services import claude, market, queue, research
-from garage_ebay.services.claude import ResearchError
+from garage_ebay.services.claude import ResearchError, SlowSearchError
 from garage_ebay.services.photos import label_keys
 from garage_ebay.services.pricing import payout_before_shipping
 from garage_ebay.services.research import NO_PRICE
@@ -74,7 +74,9 @@ class FakeClaude:
         self.unsure = 0
         self.decisions = 0
         self.searches = 0
-        self.found = [belt(250)]
+        self.found: list[claude.WebListing] | Exception = [belt(250)]
+        self.slow_searches = 0
+        self.broken_search: Exception | None = None
         self.price: claude.PriceDecision | Exception = claude.PriceDecision(
             reasoning="Three recent sales.", price=200, confident=True
         )
@@ -95,6 +97,8 @@ class FakeClaude:
             return self.label
         self.facts.append(facts)
         search_web = "tools" in options
+        if search_web and self.broken_search:
+            raise self.broken_search
         if answer is claude.Listing:
             self.listing_searches.append(search_web)
             return (search_web and self.searched_listing) or self.listing
@@ -113,6 +117,10 @@ class FakeClaude:
 
     async def search_prices(self, *_: object) -> list[claude.WebListing]:
         self.searches += 1
+        if self.searches <= self.slow_searches:
+            raise SlowSearchError(datetime.now(UTC))
+        if isinstance(self.found, Exception):
+            raise self.found
         return self.found
 
     async def measure_box(self, facts: dict[str, Any]) -> Parcel | None:
@@ -240,8 +248,9 @@ def test_enough_recent_sales_skip_the_second_site(
     assert len(body["title"]) <= 80
     run = body["price_runs"][0]
     assert run["reasoning"] == "Three recent sales."
-    assert [c["used"] for c in run["comparables"]] == [True, True, True, False]
-    assert sites.paths == [RECENT]
+    assert [c["used"] for c in run["comparables"]] == [True, True, True, False, True]
+    assert run["comparables"][-1]["source"] == "Shop"
+    assert (sites.paths, fake.searches) == ([RECENT], 1)
 
 
 @pytest.mark.parametrize("sales", [recent(180, 190), recent(180, 190, 200, days_ago=80)])
@@ -259,19 +268,21 @@ def test_thin_sales_add_older_sales_and_live_listings(
 
     assert body["research_state"] == "ready"
     assert fake.facts[-1]["live_total"] == 40
-    assert [row["total_price"] for row in fake.facts[-1]["for_sale_now"]] == ["255.00"]
+    assert [row["total_price"] for row in fake.facts[-1]["for_sale_now"]] == [
+        "255.00",
+        "250.00",
+    ]
     prices = [c["total_price"] for c in body["price_runs"][0]["comparables"]]
     assert prices.count("190.00") == 1
     assert "150.00" in prices
 
 
 @pytest.mark.parametrize(
-    ("unsure", "paths", "searches", "state"),
+    ("unsure", "paths", "state"),
     [
-        (0, [RECENT], 0, "ready"),
-        (1, [RECENT, OLDER, LIVE], 0, "ready"),
-        (2, [RECENT, OLDER, LIVE], 1, "ready"),
-        (3, [RECENT, OLDER, LIVE], 1, "low_confidence"),
+        (0, [RECENT], "ready"),
+        (1, [RECENT, OLDER, LIVE], "ready"),
+        (2, [RECENT, OLDER, LIVE], "low_confidence"),
     ],
 )
 def test_an_unsure_price_moves_on_to_the_next_source(
@@ -282,7 +293,6 @@ def test_an_unsure_price_moves_on_to_the_next_source(
     fake: FakeClaude,
     unsure: int,
     paths: list[str],
-    searches: int,
     state: str,
 ) -> None:
     sites.replies |= {RECENT: [recent(20, 90, 300)], OLDER: [older(150)], LIVE: [live(250)]}
@@ -290,7 +300,7 @@ def test_an_unsure_price_moves_on_to_the_next_source(
 
     body = research_box(client, session, item)
 
-    assert (sorted(sites.paths), fake.searches) == (sorted(paths), searches)
+    assert (sorted(sites.paths), fake.searches) == (sorted(paths), 1)
     assert (body["research_state"], body["market_price"]) == (state, "200.00")
 
 
@@ -352,6 +362,90 @@ def test_a_similar_product_is_ignored_when_the_exact_one_has_a_price(
     body = research_box(client, session, item)
 
     assert [c["total_price"] for c in body["price_runs"][0]["comparables"]] == ["180.00"]
+
+
+@pytest.mark.parametrize(
+    "found", [ResearchError("Claude declined."), SlowSearchError(), [belt(5000, "ZAR")]]
+)
+def test_a_failed_web_search_never_costs_a_box_its_sales_price(
+    client: TestClient,
+    session: Session,
+    item: Item,
+    sites: FakeSites,
+    fake: FakeClaude,
+    found: list[claude.WebListing] | Exception,
+) -> None:
+    sites.replies |= {RECENT: [recent(180, 190, 200)], ZAR_RATE: [httpx.Response(503)]}
+    fake.found = found
+
+    body = research_box(client, session, item)
+
+    assert (body["research_state"], body["market_price"]) == ("ready", "200.00")
+    assert len(body["price_runs"][0]["comparables"]) == 3
+
+
+@pytest.mark.parametrize(
+    ("sales", "slow", "searches", "evidence"),
+    [
+        ([180, 190, 200], 1, 1, 3),
+        ([180], 1, 2, 2),
+        ([180], 2, 2, 1),
+        ([], 1, 2, 1),
+        ([], 5, 6, 1),
+    ],
+)
+def test_a_slow_search_is_tried_again_and_never_fails_a_box(
+    client: TestClient,
+    session: Session,
+    item: Item,
+    sites: FakeSites,
+    fake: FakeClaude,
+    sales: list[int],
+    slow: int,
+    searches: int,
+    evidence: int,
+) -> None:
+    sites.replies[RECENT] = [recent(*sales)]
+    fake.slow_searches = slow
+
+    body = research_box(client, session, item)
+
+    assert (body["market_price"], body["research_error"]) == ("200.00", None)
+    assert (fake.searches, len(body["price_runs"][0]["comparables"])) == (searches, evidence)
+
+
+@pytest.mark.parametrize("error", [SlowSearchError(), ResearchError("Claude declined.")])
+def test_a_listing_is_still_written_when_its_searches_fail(
+    client: TestClient,
+    session: Session,
+    item: Item,
+    sites: FakeSites,
+    fake: FakeClaude,
+    error: Exception,
+) -> None:
+    sites.replies[RECENT] = [recent(180, 190, 200)]
+    fake.listing = fake.listing.model_copy(update={"brand": None, "category_path": PRINTER_TRAYS})
+    fake.broken_search = error
+
+    body = research_box(client, session, item)
+
+    assert (body["research_state"], body["market_price"]) == ("ready", "200.00")
+    assert (body["brand"], body["category_id"], body["item_type"]) == (None, "11197", "Headphones")
+    assert body["specifics"] == {"Compatible Brand": None}
+
+
+def test_a_box_that_waits_never_pays_for_the_same_search_twice(
+    client: TestClient, session: Session, item: Item, sites: FakeSites, fake: FakeClaude
+) -> None:
+    busy = httpx.Response(429, headers={"Retry-After": "0"})
+    sites.replies |= {RECENT: [recent(180, 190, 200)], OLDER: [busy, older(150)], LIVE: [live(250)]}
+    fake.unsure = 2
+
+    body = research_box(client, session, item)
+
+    assert body["price_runs"]
+    assert sites.paths.count(OLDER) == 2
+    assert fake.searches == 1
 
 
 @pytest.mark.parametrize("replies", [[], [httpx.Response(503), rate(0.05)]])

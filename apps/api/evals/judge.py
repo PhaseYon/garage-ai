@@ -3,6 +3,7 @@ from pydantic import BaseModel
 REASONING_PROMPT = """
 You check the reasoning behind a price that someone else set for an item sold on eBay in the US.
 You see the evidence they had, their price and their reasoning. Judge only the reasoning.
+Evidence without a sold_on date is an asking price for something that is for sale today.
 
 Reject it if it states something the evidence doesn't show, ignores evidence that clearly matters,
 treats old sales or asking prices as if they were recent sales, hides how thin the evidence is, or

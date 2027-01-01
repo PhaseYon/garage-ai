@@ -116,6 +116,140 @@
     "fair_price": [20, 290]
   },
   {
+    "name": "Shops ask more than the recent sales",
+    "confident": true,
+    "product": "Logitech MX Master 3S mouse",
+    "condition": "new",
+    "sales": [
+      [
+        "Logitech MX Master 3S Wireless Mouse Graphite NEW",
+        74,
+        4
+      ],
+      [
+        "NEW Logitech MX Master 3S Mouse Black Sealed",
+        78,
+        9
+      ],
+      [
+        "Logitech MX Master 3S Performance Mouse New in Box",
+        76,
+        15
+      ],
+      [
+        "Logitech MX Master 3S Mouse Pale Gray Brand New",
+        72,
+        22
+      ]
+    ],
+    "web": [
+      {
+        "title": "Logitech MX Master 3S",
+        "url": "https://example.com/a",
+        "source": "Office shop",
+        "price": 109.99,
+        "currency": "USD",
+        "condition": "new",
+        "is_exact": true
+      },
+      {
+        "title": "Logitech MX Master 3S Wireless Mouse",
+        "url": "https://example.com/b",
+        "source": "Camera shop",
+        "price": 119.99,
+        "currency": "USD",
+        "condition": "new",
+        "is_exact": true
+      },
+      {
+        "title": "Logitech MX Master 3S",
+        "url": "https://example.com/c",
+        "source": "Computer shop",
+        "price": 104.99,
+        "currency": "USD",
+        "condition": "new",
+        "is_exact": true
+      },
+      {
+        "title": "Logitech MX Master 3S (used, good)",
+        "url": "https://example.com/d",
+        "source": "Used shop",
+        "price": 42,
+        "currency": "USD",
+        "condition": "used",
+        "is_exact": true
+      }
+    ],
+    "fair_price": [
+      70,
+      84
+    ]
+  },
+  {
+    "name": "The price just dropped",
+    "product": "Samsung T7 Portable SSD 1TB",
+    "condition": "new",
+    "sales": [
+      [
+        "Samsung T7 1TB Portable SSD Gray NEW",
+        118,
+        38
+      ],
+      [
+        "NEW Samsung T7 Portable SSD 1TB Blue Sealed",
+        122,
+        44
+      ],
+      [
+        "Samsung T7 1TB External SSD Brand New",
+        120,
+        52
+      ]
+    ],
+    "web": [
+      {
+        "title": "Samsung T7 Portable SSD 1TB",
+        "url": "https://example.com/e",
+        "source": "Electronics shop",
+        "price": 79.99,
+        "currency": "USD",
+        "condition": "new",
+        "is_exact": true
+      },
+      {
+        "title": "Samsung T7 1TB USB 3.2",
+        "url": "https://example.com/f",
+        "source": "Office shop",
+        "price": 82.99,
+        "currency": "USD",
+        "condition": "new",
+        "is_exact": true
+      },
+      {
+        "title": "Samsung Portable SSD T7 1TB",
+        "url": "https://example.com/g",
+        "source": "Computer shop",
+        "price": 79,
+        "currency": "USD",
+        "condition": "new",
+        "is_exact": true
+      },
+      {
+        "title": "Samsung T7 1TB",
+        "url": "https://example.com/h",
+        "source": "Camera shop",
+        "price": 84.99,
+        "currency": "USD",
+        "condition": "new",
+        "is_exact": true
+      }
+    ],
+    "fair_price": [
+      75,
+      108
+    ]
+  },
+  {
     "name": "Foreign currency: the HP belt that came back with no price, then $49",
     "confident": false,
     "product": "HP 7QR88-67083 Belt with Pulley SVC",

@@ -8,7 +8,7 @@ from garage_ebay.config import get_settings
 from garage_ebay.models import Condition
 from garage_ebay.schemas import Comparable
 from garage_ebay.services.claude import WebListing
-from garage_ebay.services.sites import Site, SiteBusyError, SiteUnavailableError
+from garage_ebay.services.sites import Site, SiteBusyError, SiteError, SiteUnavailableError
 
 SOLDCOMPS = Site("SoldComps", "https://api.sold-comps.com", per_minute=60)
 COMPSAPI = Site("CompsAPI", "https://api.compsapi.com", per_minute=10)
@@ -20,6 +20,10 @@ OLDER_DAYS = 1095
 LIVE_COUNT = 50
 SOLDCOMPS_CONDITIONS = {Condition.NEW: "new", Condition.USED: "used"}
 COMPSAPI_CONDITIONS = {Condition.FOR_PARTS: "parts"}
+
+
+class RatesDownError(SiteBusyError):
+    pass
 
 
 async def recent_sales(search: str, condition: Condition) -> list[Comparable]:
@@ -102,6 +106,7 @@ async def _in_dollars(listings: Sequence[WebListing]) -> list[Comparable]:
             "url": listing.url,
             "source": listing.source,
             "total_price": listing.price * rates[listing.currency],
+            "condition": listing.condition,
         }
         for listing in listings
     )
@@ -112,10 +117,10 @@ async def _dollar_rate(currency: str) -> float:
         return 1
     try:
         response = await RATES.get(f"/v2/rate/{currency}/USD")
-    except SiteUnavailableError as error:
-        raise SiteBusyError(error.until) from error
+    except SiteError as error:
+        raise RatesDownError(error.until) from error
     if response.is_server_error:
-        raise SiteBusyError
+        raise RatesDownError
     return float(response.json()["rate"]) if response.is_success else 0
 
 

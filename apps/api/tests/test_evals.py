@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from evals import __main__ as evals
 from evals import fields, judge, labels, prices, searches, sizes
 from garage_ebay.models import Condition
-from garage_ebay.services import claude
+from garage_ebay.services import claude, research
 from garage_ebay.services.categories import load_categories, match_category
 from garage_ebay.services.shipping import Parcel
 
@@ -98,6 +98,10 @@ class FakeClaude:
         self.calls[claude.WebListings] += 1
         return [claude.WebListing(**listing) for listing in evals.CASES[-1]["web"][self.skipped :]]
 
+    async def slow_search(self, *_: object) -> list[claude.WebListing]:
+        self.calls[claude.WebListings] += 1
+        raise claude.SlowSearchError
+
     async def measure_box(self, facts: dict[str, Any]) -> Parcel | None:
         self.calls[Parcel] += 1
         if "HP" not in facts["product_name"]:
@@ -119,6 +123,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeClaude:
     monkeypatch.setattr(claude, "ask", fake.ask)
     monkeypatch.setattr(sizes, "measure_box", fake.measure_box)
     monkeypatch.setattr(searches, "search_prices", fake.search_prices)
+    monkeypatch.setattr(research, "search_prices", fake.slow_search)
     return fake
 
 
@@ -134,8 +139,9 @@ def run_evals(*words: str) -> str | None:
     ("words", "calls"),
     [
         ([], 13),
-        (["all"], 192),
+        (["all"], 215),
         (["currency"], 12),
+        (["long", "search"], 9),
         (["fields"], 13),
         (["end", "to", "end"], 6),
         (["parts"], 9),
@@ -181,7 +187,7 @@ def test_a_wrong_weight_stops_the_run(fake: FakeClaude) -> None:
 def test_missing_the_foreign_price_stops_the_run(fake: FakeClaude) -> None:
     fake.skipped = 1
 
-    assert "0 of 1 passed" in str(run_evals("real search"))
+    assert "0 of 1 passed" in str(run_evals("south africa"))
 
 
 def test_a_judge_that_accepts_anything_stops_the_run(fake: FakeClaude) -> None:

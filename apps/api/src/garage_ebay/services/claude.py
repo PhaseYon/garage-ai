@@ -1,3 +1,4 @@
+import asyncio
 import json
 from base64 import b64encode
 from collections.abc import Sequence
@@ -23,6 +24,9 @@ from garage_ebay.tracing import tracer
 HAIKU = "claude-haiku-5-5"
 SONNET = "claude-sonnet-5-6"
 DOLLARS_PER_MILLION = {HAIKU: (0.10, 0.50), SONNET: (2.0, 10.0)}
+PRICE_SEARCHES = 10
+MAX_PAUSES = 3
+LONGEST_SEARCH = 90
 WEB_SEARCH = {
     "type": "web_search_20260318",
     "name": "web_search",
@@ -121,7 +125,9 @@ category, and eBay's suggested values for each field.
 - Use one of eBay's suggested values, copied exactly, whenever one fits. Write your own short value
   only if none fits. A field takes one value of at most 65 characters.
 - Compatible Brand is the brand of the machine that the part fits. A part made by HP fits HP
-  machines, so it gets "For HP" if eBay suggests that.
+  machines, so it gets "For HP" if eBay suggests that. If nothing says which brand of machine it
+  fits, leave the field out, so the owner can look at the part. "Universal" and
+  "For Unbranded/Generic" are guesses, so they count as made up.
 - MPN is the maker's part number, such as "J8J70-67906".
 - If you have the web search tool, the owner pays for every search, so NEVER search for something
   you already know. Search only when the facts and your memory can't fill a required field, and
@@ -147,7 +153,8 @@ Do them in this order and STOP as soon as a page gives the weight:
 1. Search for the exact part number with "shipping weight" or "package dimensions".
 2. Only if that finds no weight, search for the product by its name and machine.
 3. Only if that finds none, search for the most similar product: the same kind of part for the same
-   or a similar machine.
+   or a similar machine. Do this only if you know what the product really is. If nothing shows that
+   it exists, stop and use null. NEVER guess from the words in its name.
 
 - weight and weight_unit: copied from the page, in the page's own unit. Use null if no page gives a
   weight.
@@ -163,19 +170,28 @@ Do them in this order and STOP as soon as a page gives the weight:
 {DATA_ONLY}"""
 
 SEARCH_PROMPT = f"""
-You find web prices for one boxed item when its eBay sales don't settle what it's worth. You don't
-decide the price. You only report what the pages say, and someone else decides from your list.
+You research what one boxed item sells for on the web today, so the owner can pick a good price to
+sell it at. You don't decide the price. You only report what the pages say, and someone else decides
+from your list together with the eBay sales.
 
-The owner pays for every search. If the sales and listings you get already agree on a fair price,
-don't search, and return no listings. Otherwise you get at most 3 searches. Do them in this order:
-1. Search for the exact part or model number. STOP if a page gives a price for this exact product.
-2. Only if none does, search for the most similar product: same type, brand tier, size and age.
-3. Only if you still need it, search for that similar product's price.
+ALWAYS SEARCH, even if the sales you get already agree. They can miss a price that just changed.
+Search as often as it helps, up to {PRICE_SEARCHES} times, and never hold back to save money.
+But every search must be able to teach you something new, so never search just to reach a number.
+- Start with the exact part or model number. That one search is enough if it gives good prices for
+  this exact product that agree with each other or with the sales.
+- Otherwise go on, several at once, and stop when you have that. Ideas, best first:
+  1. The exact number with "price", "buy" or "in stock", or on eBay, sold and for sale.
+  2. The exact number at other marketplaces, at shops that sell this kind of product, and abroad.
+  3. The maker's own price, and other part numbers that the maker uses for the very same product.
+  4. News of a change, such as a price cut, a shortage or the end of its production.
+- Only if no page gives a price for this exact product, look for the most similar one, meaning the
+  same type, brand tier, size and age, and its price.
 
 REPORT EVERY PRICE YOU FIND FOR THIS EXACT PRODUCT, FROM ANY COUNTRY AND IN ANY CURRENCY. Every
 currency counts as much as dollars, because prices are converted for you. The owner loses hundreds
 of dollars when a price is left out, so NEVER leave one out because it is foreign, an asking price,
-the only one, out of stock, or includes tax.
+the only one, out of stock, or includes tax. If one page shows an old and a new price, report the
+new one.
 
 - title: what the page calls it, with its part or model number.
 - source: the shop or site.
@@ -183,8 +199,10 @@ the only one, out of stock, or includes tax.
   NEVER convert it yourself.
 - currency: its three-letter code, such as USD, EUR or GBP. Check which country the shop is in: "$"
   in a Canadian shop is CAD.
-- is_exact: true only if the page's part or model number is the same as the item's. A part that
-  looks alike or fits a similar machine is false.
+- condition: what the page says, such as new, used or refurbished. Use null if it doesn't say.
+- is_exact: true only if the page's part or model number is the same as the item's, or the page says
+  that the maker replaced one number with the other. A part that looks alike or fits a similar
+  machine is false, and so is a pack with a different count.
 - url: copied exactly from your search results.
 {DATA_ONLY}"""
 
@@ -193,9 +211,20 @@ You decide the fair market price of one item in the US, in USD including shippin
 would normally pay on eBay today for this product in this condition. A discount is taken off
 afterwards, so don't lower the price to sell faster.
 
-- Recent sales are the strongest evidence, older sales are weaker, and asking prices are weakest.
+- Recent sales are the strongest evidence, older sales are weaker, and asking prices are weakest. A
+  sale is recent only if it's from the last 60 days, so never call an older one recent.
 - Ignore prices that are far out of line with the rest, and say that you did.
-- live_total is how many are for sale now on eBay. Many for sale with few sales means a lower price.
+- Shops often ask more than people pay, so higher asking prices never raise a price that recent
+  sales agree on. If at least 3 asking prices in this condition are clearly below the recent
+  sales, the price has dropped. Nobody pays more than several sellers ask today, so stay within 10%
+  of the middle one of them, and say so. Fewer than 3 don't outweigh
+  recent sales.
+- With no recent sales, what sellers ask today says more than a sale from over a year ago. If the
+  asking prices are lower than those old sales, price near the asking prices.
+- An asking price for another condition, such as used when the item is new, is only a hint.
+- live_total is how many are for sale now on eBay, and for_sale_now shows only some of them. Many
+  for sale with few sales means a lower price. In the reasoning, give the owner that total, and
+  never say that the prices you were shown are the only ones.
 - for_sale_now has eBay listings and prices from other shops. All of them are already in USD. A
   title that ends like "(EUR 89.00)" shows what a shop abroad asks in its own money.
 
@@ -219,6 +248,10 @@ Answer with:
 
 
 class ResearchError(Exception):
+    pass
+
+
+class SlowSearchError(SiteBusyError):
     pass
 
 
@@ -261,6 +294,7 @@ class WebListing(BaseModel):
     source: str
     price: float
     currency: str
+    condition: str | None = None
     is_exact: bool
 
 
@@ -345,7 +379,8 @@ async def search_prices(
     item: dict[str, str | None], comparables: Sequence[Comparable], live_total: int | None
 ) -> list[WebListing]:
     facts = price_facts(item, comparables, live_total)
-    found, pages = await look_up(HAIKU, WebListings, SEARCH_PROMPT, facts, **web_tools(True))
+    tools = [{**WEB_SEARCH, "max_uses": PRICE_SEARCHES}]
+    found, pages = await look_up(HAIKU, WebListings, SEARCH_PROMPT, facts, tools=tools)
     return [listing for listing in found.listings if listing.url in pages]
 
 
@@ -361,6 +396,10 @@ async def decide_price(
 
 def as_image(photo: bytes) -> dict[str, str]:
     return {"type": "image", "base64": b64encode(photo).decode(), "mime_type": "image/jpeg"}
+
+
+def is_paused(message: BaseMessage) -> bool:
+    return message.response_metadata.get("stop_reason") == "pause_turn"
 
 
 def searched_pages(message: BaseMessage) -> list[str]:
@@ -400,20 +439,27 @@ async def look_up[Answer: BaseModel](
         betas=["server-side-fallback-2026-07-01"] if sonnet else None,
         model_kwargs={**options, "fallbacks": "default"} if sonnet else options,
     )
+    structured = chat.with_structured_output(answer, method="json_schema", include_raw=True)
     question = HumanMessage([as_image(photo) for photo in photos] or json.dumps(facts))
+    messages: list[BaseMessage] = [SystemMessage(prompt), question]
     try:
         with (
             tracer.start_as_current_span(f"claude {answer.__name__}") as span,
             get_usage_metadata_callback() as usage,
         ):
             span.set_attributes({"model": model, "facts": json.dumps(facts)})
-            result: Any = await chat.with_structured_output(
-                answer, method="json_schema", include_raw=True
-            ).ainvoke([SystemMessage(prompt), question])
+            async with asyncio.timeout(LONGEST_SEARCH if "tools" in options else None):
+                result: Any = await structured.ainvoke(messages)
+                while is_paused(result["raw"]):
+                    if len(messages) == 2 + MAX_PAUSES:
+                        raise SlowSearchError
+                    messages.append(result["raw"])
+                    result = await structured.ainvoke(messages)
             if error := result["parsing_error"]:
                 raise error
             reply = answer.model_validate(result["parsed"])
-            pages = searched_pages(result["raw"])
+            replies = [*messages[2:], result["raw"]]
+            pages = [page for message in replies for page in searched_pages(message)]
             tokens_in = sum(used["input_tokens"] for used in usage.usage_metadata.values())
             tokens_out = sum(used["output_tokens"] for used in usage.usage_metadata.values())
             price_in, price_out = DOLLARS_PER_MILLION[model]
@@ -421,12 +467,15 @@ async def look_up[Answer: BaseModel](
                 {
                     "answer": reply.model_dump_json(),
                     "pages": json.dumps(pages),
+                    "pauses": len(replies) - 1,
                     "input_tokens": tokens_in,
                     "output_tokens": tokens_out,
                     "token_dollars": (tokens_in * price_in + tokens_out * price_out) / 1_000_000,
                 }
             )
             return reply, pages
+    except TimeoutError as error:
+        raise SlowSearchError from error
     except (anthropic.RateLimitError, anthropic.OverloadedError) as error:
         raise SiteBusyError from error
     except tuple(EXPLANATIONS) as error:

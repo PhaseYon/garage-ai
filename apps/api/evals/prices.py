@@ -32,6 +32,7 @@ def comparables(case: dict[str, Any]) -> list[Comparable]:
                 "source": source,
                 "total_price": price,
                 "sold_on": days and date.today() - timedelta(days=days),
+                "condition": case["condition"],
             }
         )
         for title, price, days, source in rows
@@ -67,7 +68,9 @@ async def judge(
         "product": case["product"],
         "condition": case["condition"],
         "evidence": [
-            c.model_dump(mode="json", include={"title", "total_price", "sold_on"})
+            c.model_dump(
+                mode="json", include={"title", "source", "total_price", "sold_on", "condition"}
+            )
             for c in evidence
             if c.used
         ],

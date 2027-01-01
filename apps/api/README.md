@@ -31,7 +31,7 @@ uv run alembic upgrade head
 | `uv run ruff check .` | Lint |
 | `uv run ruff format .` | Format |
 | `uv run mypy` | Type check (strict) |
-| `uv run python -m evals` | Tests prices and listings with real Claude calls. **Costs money:** 13 calls. Stops at the first failure. Add `all` for every test (177 calls), or part of a test's name for just that one |
+| `uv run python -m evals` | Tests prices and listings with real Claude calls. **Costs money:** 13 calls. Stops at the first failure. Add `all` for every test (215 calls, and up to 120 web searches at 1 cent each), or part of a test's name for just that one |
 
 ## Database changes
 

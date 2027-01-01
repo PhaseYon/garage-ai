@@ -12,7 +12,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from garage_ebay.config import get_settings
 from garage_ebay.schemas import Comparable
 from garage_ebay.services import claude
-from garage_ebay.services.claude import ResearchError
+from garage_ebay.services.claude import ResearchError, SlowSearchError
 from garage_ebay.services.sites import SiteBusyError
 from garage_ebay.tracing import provider
 
@@ -25,7 +25,11 @@ def anthropic_reply(monkeypatch: pytest.MonkeyPatch) -> Reply:
     monkeypatch.setattr(get_settings(), "anthropic_api_key", "test-key")
 
     def reply(
-        *texts: str | dict[str, Any], stop_reason: str = "end_turn", status: int = 200
+        *texts: str | dict[str, Any],
+        stop_reason: str = "end_turn",
+        status: int = 200,
+        pauses: int = 0,
+        seconds: float = 0,
     ) -> list[dict[str, Any]]:
         requests = []
         body = {
@@ -44,8 +48,10 @@ def anthropic_reply(monkeypatch: pytest.MonkeyPatch) -> Reply:
 
         async def send(_: object, request: httpx2.Request) -> httpx2.Response:
             requests.append(json.loads(request.content))
+            await asyncio.sleep(seconds)
             headers = {"x-should-retry": "false"}
-            content = body if status == 200 else error
+            paused = {"stop_reason": "pause_turn"} if len(requests) <= pauses else {}
+            content = body | paused if status == 200 else error
             return httpx2.Response(status, json=content, headers=headers, request=request)
 
         monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", send)
@@ -181,8 +187,39 @@ def test_web_prices_only_count_if_their_page_was_really_found(anthropic_reply: R
 
     found = asyncio.run(claude.search_prices({"product": "Belt"}, [], 0))
 
-    assert requests[0]["tools"] == [claude.WEB_SEARCH]
+    assert requests[0]["tools"] == [{**claude.WEB_SEARCH, "max_uses": 10}]
     assert [listing.url for listing in found] == ["https://parts.com/1"]
+
+
+def test_a_paused_search_goes_on_until_it_is_finished(anthropic_reply: Reply) -> None:
+    requests = anthropic_reply(*searched({"listings": []}), pauses=2)
+
+    asyncio.run(claude.search_prices({"product": "Belt"}, [], 0))
+
+    roles = [[message["role"] for message in request["messages"]] for request in requests]
+    assert roles == [["user"], ["user", "assistant"], ["user", "assistant", "assistant"]]
+    assert requests[1]["messages"][1]["content"][1]["type"] == "web_search_tool_result"
+
+
+def test_a_search_that_never_finishes_is_tried_again_later(anthropic_reply: Reply) -> None:
+    requests = anthropic_reply(*searched({"listings": []})[:2], pauses=99)
+
+    with pytest.raises(SlowSearchError):
+        asyncio.run(claude.search_prices({"product": "Belt"}, [], 0))
+
+    assert len(requests) == 1 + claude.MAX_PAUSES
+
+
+def test_only_a_search_has_a_time_limit(
+    anthropic_reply: Reply, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    anthropic_reply(PRICE, seconds=0.05)
+    monkeypatch.setattr(claude, "LONGEST_SEARCH", 0.01)
+
+    with pytest.raises(SlowSearchError):
+        asyncio.run(claude.search_prices({"product": "Belt"}, [], 0))
+
+    assert decide(sale("180")).price == 189.5
 
 
 def test_haiku_reads_every_label_photo_at_once(anthropic_reply: Reply) -> None:

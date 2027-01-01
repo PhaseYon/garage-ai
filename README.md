@@ -32,9 +32,9 @@ Without any keys everything still works, but you type the details and prices you
 
 4. Restart the app.
 
-Only the Anthropic key is required. Without a sold-price key, or if it's rejected, Claude uses the other site or searches the web, which is less reliable. The terminal shows a warning when a site refuses a request.
+Only the Anthropic key is required. Without a sold-price key, or if it's rejected, Claude uses the other site and the web, which is less reliable. The terminal shows a warning when a site refuses a request.
 
-A test box cost about 0.2 cents. Each web search adds about 1 cent. Every box uses 1 to 3 to find its weight, and a box that's hard to identify can use up to 15 in all. A retry costs the same as a new box. Real boxes haven't been measured, so check the Console after your first few and set a spending limit there.
+A test box cost about 0.2 cents. Each web search adds about 1 cent. Every box uses 1 to 10 to research its price and 1 to 3 to find its weight, so expect about 2 to 13 cents a box plus what Claude reads. A box that's hard to identify can use up to 22 in all. A retry costs the same as a new box. Real boxes haven't been measured, so check the Console after your first few and set a spending limit there.
 
 ### Turn on logins
 
@@ -93,7 +93,7 @@ docker compose exec db psql -U garage garage_ebay_live -c "select trace_id, name
 
 Pressed the wrong thing, or need an earlier stage? The ⋯ menu on a box moves it to any stage, and archives or deletes it. Archived boxes are under the Archived tab, and Unarchive brings them back.
 
-**Price** = the market price Claude decides from recent sales, minus your discount. The page of a box shows the reasoning and every listing behind it. The default discount is 20%. Change it in Settings, or per box.
+**Price** = the market price Claude decides from recent sales and a deep web search, minus your discount. Sales count more than what shops ask. The page of a box shows the reasoning and every listing behind it. The default discount is 20%. Change it in Settings, or per box.
 
 **You'd make** = the price minus estimated eBay fees and shipping. Shipping is free for the buyer, so the label comes out of this amount. Claude looks up the packed weight and size online, and the app finds the USPS Ground Advantage price for an average distance. It's rough, because the real cost depends on where the buyer lives. You can correct the weight with Edit. Type the real cost after a sale, and Money uses that instead.
 

@@ -19,6 +19,8 @@ from garage_ebay.services.claude import (
     Listing,
     PriceDecision,
     ResearchError,
+    SlowSearchError,
+    WebListing,
     decide_price,
     fill_fields,
     mark_bad_matches,
@@ -29,6 +31,7 @@ from garage_ebay.services.claude import (
 )
 from garage_ebay.services.items import refresh_draft_status
 from garage_ebay.services.market import (
+    RatesDownError,
     live_listings,
     older_sales,
     recent_sales,
@@ -43,6 +46,8 @@ from garage_ebay.services.specifics import CategoryRules, find_rules, fit_specif
 from garage_ebay.tracing import tracer
 
 NO_PRICE = "No price found for this product or a similar one."
+
+SEARCH_FAILURES = ResearchError, SlowSearchError, RatesDownError
 
 logger = logging.getLogger(__name__)
 
@@ -90,7 +95,11 @@ async def complete_listing(
     category_id = category_id or await find_category(listing)
     if listing.brand and listing.item_type and category_id:
         return listing, category_id
-    searched = await write_listing(facts, search_web=True)
+    try:
+        searched = await write_listing(facts, search_web=True)
+    except SEARCH_FAILURES:
+        logger.warning("Writing the listing without the web", exc_info=True)
+        return listing, category_id
     filled = {name: value or getattr(listing, name) for name, value in searched}
     return Listing(**filled), category_id or await find_category(searched)
 
@@ -104,7 +113,11 @@ async def complete_fields(listing: Listing, rules: CategoryRules) -> dict[str, s
     filled = await fill_fields(listing, rules)
     if all(filled.get(name) for name in rules.required):
         return filled
-    return filled | await fill_fields(listing, rules, search_web=True)
+    try:
+        return filled | await fill_fields(listing, rules, search_web=True)
+    except SEARCH_FAILURES:
+        logger.warning("Filling in the fields without the web", exc_info=True)
+        return filled
 
 
 async def find_size(box: Box) -> Parcel | None:
@@ -112,7 +125,7 @@ async def find_size(box: Box) -> Parcel | None:
         return None
     try:
         return await measure_box(box.facts)
-    except ResearchError:
+    except SEARCH_FAILURES:
         logger.warning("Couldn't find a weight", exc_info=True)
         return None
 
@@ -161,21 +174,40 @@ async def find_price(item_id: uuid.UUID, findings: Findings, box: Box) -> PriceD
     async def decide() -> PriceDecision:
         return await decide_price(item, findings.comparables, findings.live_total)
 
+    async def search() -> list[WebListing]:
+        return await search_prices(item, findings.comparables, findings.live_total)
+
+    async def add_web() -> None:
+        if findings.has_web:
+            return
+        has_price = any(c.used for c in findings.comparables)
+        try:
+            try:
+                found = await search()
+            except SlowSearchError:
+                if enough_sales(good_sales(findings.comparables)):
+                    raise
+                found = await search()
+            add_new(findings, await web_prices(found, only_exact=has_price))
+        except SEARCH_FAILURES:
+            if not has_price:
+                raise
+            logger.warning("Pricing without the web", exc_info=True)
+        findings.checked = len(findings.comparables)
+        findings.has_web = True
+        await in_session(save_findings, item_id, findings)
+
     await gather_evidence(add_recent())
-    if enough_sales(good_sales(findings.comparables), since=date.today() - RECENT):
-        decision = await decide()
-        if decision.confident:
-            return decision
-    await gather_evidence(add_older(), add_live())
-    if enough_sales(good_sales(findings.comparables)):
-        decision = await decide()
-        if decision.confident:
-            return decision
-    found = await search_prices(item, findings.comparables, findings.live_total)
-    has_price = any(c.used for c in findings.comparables)
-    add_new(findings, await web_prices(found, only_exact=has_price))
+    few_sales = not enough_sales(good_sales(findings.comparables), since=date.today() - RECENT)
+    if few_sales:
+        await gather_evidence(add_older(), add_live())
+    await add_web()
     if not any(c.used for c in findings.comparables):
         raise ResearchError(NO_PRICE)
+    decision = await decide()
+    if decision.confident or few_sales:
+        return decision
+    await gather_evidence(add_older(), add_live())
     return await decide()
 
 
