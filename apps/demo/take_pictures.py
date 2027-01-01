@@ -1,6 +1,7 @@
 import io
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import httpx
 from PIL import Image
@@ -9,10 +10,29 @@ from playwright.sync_api import sync_playwright
 URL = "http://localhost:3100"
 PICTURES = Path(__file__).resolve().parents[1] / "web/app/pictures"
 SCREENS = {"computer": (1280, 1000), "phone": (384, 800)}
+PROBLEMS = {"scanned", "failed", "ended"}
+
+
+def refill() -> None:
+    httpx.post(f"{URL}/reset", params={"boxes": True}, timeout=60).raise_for_status()
+
+
+def has_problem(box: dict[str, Any]) -> bool:
+    is_late = box["status"] == "sold" and datetime.fromisoformat(box["sold_at"]) < datetime.now(
+        UTC
+    ) - timedelta(days=3)
+    return is_late or box["status"] in PROBLEMS or box["research_state"] != "ready"
+
+
+def delete_problems() -> None:
+    boxes = httpx.get(f"{URL}/api/items").raise_for_status().json()
+    ids = [box["id"] for box in boxes if has_problem(box)]
+    httpx.post(f"{URL}/api/items/delete", json={"ids": ids}).raise_for_status()
 
 
 def main() -> None:
-    httpx.post(f"{URL}/reset", params={"boxes": True}, timeout=60).raise_for_status()
+    refill()
+    delete_problems()
     PICTURES.mkdir(exist_ok=True)
     with sync_playwright() as playwright:
         browser = playwright.firefox.launch()
@@ -34,6 +54,7 @@ def main() -> None:
             with Image.open(io.BytesIO(page.screenshot())) as picture:
                 picture.save(PICTURES / f"{name}.webp", quality=82, method=6)
         browser.close()
+    refill()
 
 
 main()

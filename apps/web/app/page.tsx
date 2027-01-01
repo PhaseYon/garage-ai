@@ -120,7 +120,7 @@ export default function HomePage() {
 
         <Section
           title="A garage full of boxes, and one thing to do next"
-          text="Home shows what needs you now: what to ship first, what’s ready to export, what’s missing a detail. Every box keeps its number, its shelf and its stage until it’s shipped."
+          text="Home shows what needs you now: what to ship first, what’s ready to export, what to upload to eBay. Every box keeps its number, its shelf and its stage until it’s shipped."
         >
           <div className="relative grid md:pb-28">
             <Image
