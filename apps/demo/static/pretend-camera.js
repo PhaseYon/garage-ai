@@ -1,5 +1,9 @@
 if (window.parent !== window) {
   const images = new Map();
+  const lenses = [
+    { deviceId: "wide", label: "camera 2, facing back" },
+    { deviceId: "main", label: "camera 0, facing back" },
+  ];
   let flashlight = false;
 
   const sample = (name) => {
@@ -34,15 +38,16 @@ if (window.parent !== window) {
     context.drawImage(image, (1280 - width) / 2, 0, width, 720);
   };
 
-  const getUserMedia = async () => {
+  const getUserMedia = async ({ video }) => {
+    const deviceId = video.deviceId?.exact ?? "wide";
     const canvas = Object.assign(document.createElement("canvas"), { width: 1280, height: 720 });
     drawFrame(canvas);
     const timer = setInterval(() => drawFrame(canvas), 60);
     const stream = canvas.captureStream(20);
     const [track] = stream.getVideoTracks();
     const stop = track.stop.bind(track);
-    track.getCapabilities = () => ({ torch: true });
-    track.getSettings = () => ({ torch: flashlight });
+    track.getCapabilities = () => (deviceId === "main" ? { torch: true } : {});
+    track.getSettings = () => ({ deviceId, torch: flashlight });
     track.applyConstraints = async ({ advanced }) => {
       flashlight = advanced[0].torch;
     };
@@ -71,6 +76,11 @@ if (window.parent !== window) {
     query.includes("coarse")
       ? { matches: true, addEventListener() {}, removeEventListener() {} }
       : realMatchMedia(query);
-  Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia } });
+  const mediaDevices = {
+    getUserMedia,
+    enumerateDevices: async () => lenses,
+    getSupportedConstraints: () => ({ torch: true }),
+  };
+  Object.defineProperty(navigator, "mediaDevices", { value: mediaDevices });
   document.addEventListener("click", givePhoto, true);
 }

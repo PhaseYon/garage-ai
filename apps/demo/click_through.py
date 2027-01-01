@@ -20,6 +20,15 @@ CAMERA_SHOWS_A_BOX = """() => {
   return new Set(data).size > 5;
 }"""
 
+NO_FLASHLIGHT = """() => {
+  const open = navigator.mediaDevices.getUserMedia;
+  navigator.mediaDevices.getUserMedia = async (wanted) => {
+    const stream = await open(wanted);
+    stream.getVideoTracks()[0].getCapabilities = () => ({});
+    return stream;
+  };
+}"""
+
 steps = 0
 browser_errors: list[str] = []
 
@@ -66,6 +75,12 @@ def take_label(app: Frame) -> None:
     app.page.wait_for_function("window.box")
     take_photo(app, "Photograph the label")
     next_photo(app)
+
+
+def reopen_scan(app: Frame) -> None:
+    app.get_by_role("link", name="Home").click()
+    app.page.wait_for_timeout(1_300)
+    app.get_by_role("link", name="Scan").click()
 
 
 def save_box(app: Frame) -> None:
@@ -169,11 +184,24 @@ def check_scanning(app: Frame) -> None:
         take_label(app)
         button(app, "Skip photo").click()
         see(app, re.compile("Last box saved"))
+    with step(app, "without flashlight control, the button opens the phone's own camera"):
+        app.evaluate(NO_FLASHLIGHT)
+        reopen_scan(app)
+        flashlight.click()
+        expect(button(app, "Next")).to_be_visible()
+        expect(app.locator("video")).to_have_count(0)
+    with step(app, "the phone's own camera stays on for the next label"):
+        button(app, "Add another").click()
+        expect(flashlight).to_have_attribute("aria-pressed", "true")
+        take_photo(app, "Photograph another label")
+        expect(app.locator("video")).to_have_count(0)
+    with step(app, "leaving the scan screen brings the live camera back"):
+        reopen_scan(app)
+        expect(flashlight).to_have_attribute("aria-pressed", "false")
+        expect(app.locator("video")).to_have_count(1)
     with step(app, "without the live camera, the phone's own camera adds a box"):
         app.evaluate("() => { navigator.mediaDevices.getUserMedia = () => Promise.reject(); }")
-        app.get_by_role("link", name="Home").click()
-        app.page.wait_for_timeout(1_300)
-        app.get_by_role("link", name="Scan").click()
+        reopen_scan(app)
         expect(app.locator("video")).to_have_count(0)
         scan(app, "KitchenAid")
 

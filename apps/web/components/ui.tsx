@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, ReactNode, Ref } from "react";
 
 const DOT =
   "grid size-32 shrink-0 cursor-pointer place-items-center whitespace-pre-line rounded-full px-2 text-center text-2xl/7 short:size-24 short:text-xl/6 md:size-auto md:min-h-12 md:px-6 md:text-base md:whitespace-normal disabled:cursor-default disabled:bg-fill disabled:text-soft has-disabled:bg-fill has-disabled:text-soft";
@@ -45,12 +45,14 @@ export function Form({
 }
 
 export function PhotoButton({
+  ref,
   label,
   onPick,
   useCamera = false,
   variant = "pill",
   disabled,
 }: {
+  ref?: Ref<HTMLInputElement>;
   label: string;
   onPick: (photo: File) => void;
   useCamera?: boolean;
@@ -61,6 +63,7 @@ export function PhotoButton({
     <label className={VARIANTS[variant]}>
       {label}
       <input
+        ref={ref}
         type="file"
         accept="image/*"
         capture={useCamera ? "environment" : undefined}

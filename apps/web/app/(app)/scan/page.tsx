@@ -13,6 +13,8 @@ export default function ScanPage() {
   const last = useBoxes().at(-1);
   const [labels, setLabels] = useState<File[]>([]);
   const [box, setBox] = useState<number>();
+  const [phoneCamera, setPhoneCamera] = useState(false);
+  const camera = { phoneCamera, onPhoneCamera: setPhoneCamera };
 
   const start = (finished: File[]) => {
     setBox(startBox({ labels: finished }));
@@ -23,6 +25,7 @@ export default function ScanPage() {
     return (
       <TakePhoto
         key="box"
+        {...camera}
         title="Photograph the closed box"
         hint="Buyers will see this one, so keep the labels out."
         check="Good for the listing?"
@@ -39,6 +42,7 @@ export default function ScanPage() {
     return (
       <TakePhoto
         key={labels.length}
+        {...camera}
         title="Photograph another label"
         hint={`${labels.length} of up to ${MAX_LABELS} taken for this box.`}
         check="Is the text sharp?"
@@ -57,6 +61,7 @@ export default function ScanPage() {
       <UnnamedBox />
       <TakePhoto
         key="label"
+        {...camera}
         title="Photograph the label"
         hint={`${last ? LAST_BOX[last.state] : ""} Get the name or part number close and sharp.`.trim()}
         check="Is the text sharp?"

@@ -25,6 +25,7 @@ export function useLiveCamera(enabled: boolean, onFail: () => void) {
     });
     return () => {
       stopped = true;
+      setLive(false);
       closeCamera();
     };
   }, [enabled]);
