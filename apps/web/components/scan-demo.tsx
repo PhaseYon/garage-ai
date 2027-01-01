@@ -192,8 +192,8 @@ function SalesScene() {
 function ReadyScene() {
   return (
     <div className="flex h-full flex-col gap-3 px-5 pt-5 pb-4">
-      <div className="grid h-28 shrink-0 place-items-center rounded-2xl bg-fill">
-        <SampleBox className="h-24" />
+      <div className="grid h-24 shrink-0 place-items-center rounded-2xl bg-fill lg:h-28">
+        <SampleBox className="h-20 lg:h-24" />
       </div>
       <Appear>
         <p className="text-lg/6 font-light">{NAME}</p>
@@ -344,12 +344,12 @@ export function ScanDemo() {
     <section
       ref={stage}
       aria-label="Demo"
-      className="grid grid-cols-1 gap-x-8 gap-y-5 overflow-hidden rounded-4xl bg-accent p-5 text-white md:p-10 lg:grid-cols-[minmax(0,1fr)_auto] lg:grid-rows-[auto_1fr_auto] lg:gap-y-4 lg:px-14 lg:pr-20"
+      className="relative grid grid-cols-1 gap-x-8 gap-y-3 overflow-hidden rounded-4xl bg-accent px-5 pt-4 text-white md:px-10 lg:grid-cols-[minmax(0,1fr)_auto] lg:grid-rows-[auto_1fr_auto] lg:gap-y-4 lg:py-10 lg:pr-20 lg:pl-14"
     >
-      <div aria-live="polite" className="min-h-40 max-lg:order-1 md:min-h-24 lg:min-h-30">
+      <div aria-live="polite" className="lg:min-h-30">
         <div key={current} className="animate-appear">
-          <h2 className="text-3xl/9 text-balance lg:text-5xl/14">{scene.title}</h2>
-          <p className="max-w-xl pt-2 text-white/80 lg:text-lg/7">{scene.text}</p>
+          <h2 className="text-[clamp(1rem,5vw,1.75rem)]/9 text-balance max-lg:pr-8 lg:text-5xl/14">{scene.title}</h2>
+          <p className="max-w-xl pt-2 text-lg/7 text-white/80 max-lg:sr-only">{scene.text}</p>
         </div>
       </div>
       <div className="relative aspect-[560/254] lg:aspect-auto">
@@ -362,21 +362,21 @@ export function ScanDemo() {
         data-paused={isPlaying ? undefined : ""}
         className="demo-clock contents"
       >
-        <div className="demo-phone relative flex justify-center lg:col-start-2 lg:row-span-3 lg:row-start-1">
+        <div className="demo-phone relative flex justify-center max-lg:mt-2 lg:col-start-2 lg:row-span-3 lg:row-start-1">
           <Phone>{scene.screen}</Phone>
-          <Tag className="absolute -top-3 shadow-[0_0.25rem_1rem_#00000030]">
+          <Tag className="absolute -top-3 shadow-[0_0.25rem_1rem_#00000030] max-lg:text-lg/6">
             {scene.isBehind && <span className="size-2 animate-pulse rounded-full bg-accent" />}
             {scene.isBehind ? "In the background" : "Your phone"}
           </Tag>
         </div>
-        <div className="grid gap-3 self-end max-lg:order-2">
-          <ol className="flex gap-1.5 md:gap-2">
+        <div className="grid gap-3 self-end">
+          <ol className="flex gap-1.5 lg:gap-2">
             {SCENES.map(({ name, seconds }, index) => (
               <li key={name} className="flex-1">
                 <button
                   type="button"
                   aria-current={index === current ? "step" : undefined}
-                  className="grid min-h-12 w-full cursor-pointer content-start gap-2 pt-3 text-left text-[0.8125rem]/5 text-white/80 md:text-sm hover:text-white aria-[current]:font-semibold aria-[current]:text-white"
+                  className="grid min-h-12 w-full cursor-pointer content-start gap-2 pt-3 text-left text-sm/5 text-white/80 hover:text-white aria-[current]:font-semibold aria-[current]:text-white"
                   onClick={() => show(index)}
                 >
                   <span className="h-1 overflow-hidden rounded-full bg-white/25">
@@ -389,21 +389,25 @@ export function ScanDemo() {
                       />
                     )}
                   </span>
-                  {name}
+                  <span className="max-lg:sr-only">{name}</span>
                 </button>
               </li>
             ))}
           </ol>
-          <div className="flex items-center justify-between gap-4 text-sm text-white/80">
+          <div className="flex items-center justify-between gap-4 text-sm text-white/80 max-lg:contents">
             <button
               type="button"
-              className="-ml-3 flex min-h-12 cursor-pointer items-center gap-2 rounded-full px-3 hover:bg-white/10 hover:text-white motion-reduce:hidden"
+              className="flex min-h-12 cursor-pointer items-center gap-2 rounded-full px-3 hover:bg-white/10 hover:text-white motion-reduce:hidden max-lg:absolute max-lg:top-2.5 max-lg:right-3 lg:-ml-3"
               onClick={press}
             >
               <Icon name={isPlaying ? "pause" : "play"} className="size-5" />
-              {isPlaying ? "Pause" : isOver ? "Play again" : "Play"}
+              <span className="max-lg:sr-only">
+                {isPlaying ? "Pause" : isOver ? "Play again" : "Play"}
+              </span>
             </button>
-            Made-up example
+            <span className="max-lg:pointer-events-none max-lg:absolute max-lg:inset-x-0 max-lg:bottom-2 max-lg:text-center max-lg:text-xs/5 max-lg:text-white/80">
+              Made-up example
+            </span>
           </div>
         </div>
       </div>

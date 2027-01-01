@@ -670,6 +670,13 @@ def check_homepage(page: Page) -> None:
         see(page, "Photograph the label")
         press(page, "Play")
         see(page, "Write its number on the box")
+    with step(page.main_frame, "the whole homepage demo fits on a phone's screen"):
+        page.set_viewport_size({"width": 384, "height": 638})
+        for name in ("Photo", "Write", "Shelf", "Next", "Price", "eBay"):
+            press(page, name)
+            demo = page.get_by_role("region", name="Demo").bounding_box()
+            assert demo and demo["height"] <= 638, demo
+        page.set_viewport_size({"width": 1280, "height": 900})
     with step(page.main_frame, "the homepage answers questions"):
         page.get_by_text("Am I charged for anything?").click()
         see(page, re.compile("invite only right now"))

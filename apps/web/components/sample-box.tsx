@@ -33,7 +33,7 @@ export function SampleBox({ className }: { className: string }) {
 
 export function Phone({ children }: { children: ReactNode }) {
   return (
-    <div className="h-136 w-68 max-w-full rounded-[2.75rem] bg-ink p-2 shadow-[0_1.5rem_4rem_#00000040]">
+    <div className="h-124 w-68 max-w-full rounded-[2.75rem] bg-ink p-2 shadow-[0_1.5rem_4rem_#00000040] lg:h-136">
       <div className="relative h-full overflow-hidden rounded-[2.25rem] bg-white text-[0.9375rem]/5 text-ink">
         {children}
       </div>
