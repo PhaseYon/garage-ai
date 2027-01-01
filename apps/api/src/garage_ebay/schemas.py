@@ -17,6 +17,7 @@ ProductName = Annotated[str, StringConstraints(strip_whitespace=True, min_length
 Detail = Annotated[str, Field(min_length=1, max_length=DETAIL_LIMIT)]
 Percent = Annotated[int, Field(ge=0, le=90)]
 ManualStatus = Literal[
+    ItemStatus.SCANNED,
     ItemStatus.READY,
     ItemStatus.LISTED,
     ItemStatus.SOLD,

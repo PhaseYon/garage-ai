@@ -331,6 +331,11 @@ def check_selling(app: Frame) -> None:
         expect(button(app, "Export it again")).to_be_visible()
         button(app, "Archive").click()
         see(app, re.compile("^Archived"))
+    with step(app, "bring an archived box back, then archive it again"):
+        button(app, "Unarchive").click()
+        see(app, re.compile("^Ready to export"))
+        button(app, "Archive").click()
+        see(app, re.compile("^Archived"))
 
 
 def check_other_pages(app: Frame) -> None:

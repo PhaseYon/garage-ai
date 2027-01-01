@@ -133,6 +133,7 @@ def test_a_rejected_box_needs_everything_to_go_again(client: TestClient, session
         ("scanned", "archived", 200),
         ("scanned", "sold", 409),
         ("listed", "archived", 409),
+        ("archived", "sold", 409),
         ("ended", "ready", 200),
         ("scanned", "ready", 409),
     ],
@@ -147,6 +148,19 @@ def test_status_moves(
     response = client.post(f"/items/{item.id}/status", json={"status": target})
 
     assert response.status_code == code
+
+
+@pytest.mark.parametrize(("category_id", "status"), [("112529", "ready"), (None, "scanned")])
+def test_an_archived_box_comes_back(
+    client: TestClient, session: Session, category_id: str | None, status: str
+) -> None:
+    item = ready_item(session, category_id=category_id)
+    item.status = ItemStatus.ARCHIVED
+    session.commit()
+
+    moved = client.post(f"/items/{item.id}/status", json={"status": "scanned"}).json()
+
+    assert moved["status"] == status
 
 
 def test_exported_item_cannot_be_edited(client: TestClient, session: Session) -> None:

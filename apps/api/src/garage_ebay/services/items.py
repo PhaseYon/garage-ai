@@ -23,6 +23,7 @@ NEXT_STATUSES = {
     ItemStatus.SOLD: {ItemStatus.SHIPPED},
     ItemStatus.FAILED: {ItemStatus.READY},
     ItemStatus.ENDED: {ItemStatus.READY},
+    ItemStatus.ARCHIVED: {ItemStatus.SCANNED},
 }
 
 
@@ -83,9 +84,11 @@ def set_status(session: Session, item: Item, status: ItemStatus) -> None:
         allowed = status in NEXT_STATUSES.get(item.status, set())
     if not allowed:
         raise ItemRuleError(f"An item that is {item.status} can't become {status}.")
-    if status is ItemStatus.READY and not is_complete(item, get_preferences(session)):
+    preferences = get_preferences(session)
+    if status is ItemStatus.READY and not is_complete(item, preferences):
         raise ItemRuleError(
             "This item needs a title, photo, price and every field eBay requires first."
         )
     item.status = status
+    refresh_draft_status(item, preferences)
     session.commit()

@@ -26,11 +26,7 @@ export function ArchiveButton(props: ItemProps) {
   const { busy, error, move } = useStatusMove(props);
   return (
     <div>
-      <Button
-        variant="plain"
-        disabled={busy}
-        onClick={() => confirm("Archive this item? This can't be undone.") && move("archived")}
-      >
+      <Button variant="plain" disabled={busy} onClick={() => move("archived")}>
         {busy ? "Archiving…" : "Archive"}
       </Button>
       <ErrorText>{error}</ErrorText>

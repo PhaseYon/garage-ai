@@ -35,7 +35,7 @@ scanned → ready → exported → listed → sold → shipped
 | listed, sold, shipped | You say so |
 | failed | eBay rejected it. Edit it, then press Export it again |
 | ended | You ended the listing. Press List it again to put it back in the next file |
-| archived | You're not selling it |
+| archived | You're not selling it. Press Unarchive to bring it back as ready, or as scanned if something is missing |
 
 ## Where to look
 

@@ -34,6 +34,7 @@ export const NEXT_STATUSES: Partial<Record<Status, [Status, string][]>> = {
   sold: [["shipped", "Mark as shipped"]],
   failed: [["ready", "Export it again"]],
   ended: [["ready", "List it again"]],
+  archived: [["scanned", "Unarchive"]],
 };
 
 const isDraft = ({ status }: Item) => DRAFTS.includes(status);
