@@ -83,6 +83,9 @@ class Item(Base):
     category_id: Mapped[str | None] = mapped_column(String(16))
     brand: Mapped[str | None] = mapped_column(String(65))
     item_type: Mapped[str | None] = mapped_column(String(65))
+    specifics: Mapped[dict[str, str | None]] = mapped_column(
+        JSONB, default=dict, server_default="{}"
+    )
     condition: Mapped[Condition] = mapped_column(
         _enum_column(Condition, "condition"), default=Condition.NEW
     )
@@ -129,6 +132,14 @@ class Export(Base):
     content: Mapped[str] = mapped_column(Text)
     starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CategoryFields(Base):
+    __tablename__ = "category_fields"
+
+    category_id: Mapped[str] = mapped_column(String(16), primary_key=True)
+    required: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    suggestions: Mapped[dict[str, list[str]]] = mapped_column(JSONB)
 
 
 class SiteLimit(Base):

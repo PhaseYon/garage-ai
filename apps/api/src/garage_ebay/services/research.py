@@ -13,13 +13,14 @@ from sqlalchemy.orm import Session
 from garage_ebay.db import in_session
 from garage_ebay.models import Condition, Item, PriceRun, ResearchState
 from garage_ebay.schemas import Comparable, Findings
-from garage_ebay.services.categories import Category, match_category
+from garage_ebay.services.categories import match_category
 from garage_ebay.services.claude import (
     Label,
     Listing,
     PriceDecision,
     ResearchError,
     decide_price,
+    fill_fields,
     mark_bad_matches,
     read_label,
     write_listing,
@@ -39,6 +40,7 @@ from garage_ebay.services.photos import read_labels
 from garage_ebay.services.pricing import RECENT, enough_sales, to_cents
 from garage_ebay.services.queue import claim, mark_failed, put_back
 from garage_ebay.services.sites import SiteBusyError, SiteUnavailableError
+from garage_ebay.services.specifics import find_rules, fit_specifics
 from garage_ebay.tracing import tracer
 
 NO_PRICE = "No price found for this product or a similar one."
@@ -50,6 +52,7 @@ logger = logging.getLogger(__name__)
 class Box:
     condition: Condition
     facts: dict[str, str | None]
+    category_id: str | None
     findings: Findings | None
 
 
@@ -83,8 +86,10 @@ async def research_box(item_id: uuid.UUID) -> None:
 async def describe(item_id: uuid.UUID, box: Box) -> Findings:
     listing = await write_listing(box.facts)
     category = await run_in_threadpool(match_category, listing.category_path or "")
+    category_id = box.category_id or (category.id if category else None)
+    specifics = await fill_fields(listing, await in_session(find_rules, category_id))
     findings = Findings(product=listing.product, search=listing.search, condition=box.condition)
-    await in_session(save_listing, item_id, listing, category, findings)
+    await in_session(save_listing, item_id, listing, category_id, specifics, findings)
     return findings
 
 
@@ -174,6 +179,7 @@ def load_box(session: Session, item_id: uuid.UUID) -> Box | None:
             "product_name": product_name,
             "condition": item.condition.value,
         },
+        category_id=item.category_id,
         findings=findings if findings and findings.condition == item.condition else None,
     )
 
@@ -182,16 +188,19 @@ def save_listing(
     session: Session,
     item_id: uuid.UUID,
     listing: Listing,
-    category: Category | None,
+    category_id: str | None,
+    specifics: dict[str, str | None],
     findings: Findings,
 ) -> None:
     item = lock_unfinished(session, item_id)
     item.product_name = item.product_name or listing.product
     item.title = item.title or textwrap.shorten(listing.title, 80, placeholder="") or None
     item.description = item.description or "\n\n".join(listing.paragraphs)
-    item.category_id = item.category_id or (category.id if category else None)
+    item.category_id = item.category_id or category_id
     item.brand = item.brand or (listing.brand or "")[:65] or None
     item.item_type = item.item_type or (listing.item_type or "")[:65] or None
+    typed = {name: value for name, value in item.specifics.items() if value}
+    item.specifics = fit_specifics(find_rules(session, item.category_id), {**specifics, **typed})
     item.research_findings = findings.model_dump(mode="json")
     refresh_draft_status(item, get_preferences(session))
     session.commit()

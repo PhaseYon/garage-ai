@@ -81,7 +81,7 @@ Home lists every box, newest first, with its photo, name, price and category, an
 | --- | --- | --- |
 | 1. Scan | Scan | Photograph the label, close and sharp. "Add another" takes up to 5 labels per box. Claude starts as soon as you press Next. Then photograph the closed box for the listing, or skip it. Move on to the next box while Claude works. On a computer, you can type the product name instead |
 | 2. Check | Home | Look over the names, prices and categories. To change one, open it and press Edit |
-| 3. Export | Home | Press Export to download one file with every item that's ready. A box needs a title, category, brand, type, photo and price |
+| 3. Export | Home | Press Export to download one file with every item that's ready. A box needs a title, photo, price and every field eBay requires for its category |
 | 4. Upload | [Seller Hub](https://www.ebay.com/sh/reports/uploads) | Upload the file, then check eBay's results for failed rows |
 | 5. Publish | [Scheduled listings](https://www.ebay.com/sh/lst/scheduled) | Delete anything wrong. The rest go live by themselves 24 hours after the export. On your computer, the file makes [drafts](https://www.ebay.com/sh/lst/drafts) instead, and you add photos and publish there |
 | 6. Track | Home | Open the item and mark it listed, sold and shipped |

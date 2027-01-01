@@ -4,6 +4,7 @@ import io
 import re
 from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime, timedelta
+from itertools import chain
 from pathlib import Path
 
 from sqlalchemy import select
@@ -80,14 +81,20 @@ def live_row(item: Item, starts_at: datetime) -> dict[str, object]:
         "PicURL": "|".join(photo_link(photo.id) for photo in item.photos[:MAX_PHOTOS]),
         "*Description": as_html(item.description or item.title or ""),
         "*StartPrice": item.final_price,
+        **{f"C:{name}": one_line(value or "") for name, value in item.specifics.items()},
     }
 
 
 def build_csv(header: str, rows: Iterable[dict[str, object]]) -> str:
-    action, *columns = next(csv.reader([header.splitlines()[-1]]))
+    *_, last_line = header.splitlines()
+    action, *columns = next(csv.reader([last_line]))
+    names = [action.partition("(")[0], *columns]
+    rows = list(rows)
+    extra = [name for name in dict.fromkeys(chain(*rows)) if name not in names]
     output = io.StringIO(newline="")
-    output.write(header)
-    writer = csv.DictWriter(output, [action.partition("(")[0], *columns])
+    output.write(header.removesuffix(f"{last_line}\r\n"))
+    csv.writer(output).writerow([action, *columns, *extra])
+    writer = csv.DictWriter(output, [*names, *extra])
     writer.writerows(rows)
     return output.getvalue()
 

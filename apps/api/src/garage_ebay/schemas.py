@@ -9,11 +9,12 @@ from garage_ebay.models import Condition, Item, ItemStatus, Preferences, Researc
 from garage_ebay.services.categories import load_categories
 from garage_ebay.services.photos import MAX_LABELS, photo_link
 from garage_ebay.services.pricing import asking_price, payout_before_shipping, to_cents
+from garage_ebay.services.specifics import DETAIL_LIMIT
 
 Money = Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=2)]
 Email = Annotated[str, Field(pattern=r"^\S+@\S+\.\S+$", max_length=320), AfterValidator(str.lower)]
 ProductName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
-Detail = Annotated[str, Field(min_length=1, max_length=65)]
+Detail = Annotated[str, Field(min_length=1, max_length=DETAIL_LIMIT)]
 Percent = Annotated[int, Field(ge=0, le=90)]
 ManualStatus = Literal[
     ItemStatus.READY,
@@ -45,6 +46,7 @@ class ItemUpdate(BaseModel):
     category_id: Annotated[str, Field(pattern=r"^\d{1,16}$")] | None = None
     brand: Detail | None = None
     item_type: Detail | None = None
+    specifics: dict[str, Detail | None] = {}
     condition: Condition = Condition.NEW
     market_price: Money | None = None
     discount_percent: Percent | None = None
@@ -122,6 +124,7 @@ class ItemSummary(FromRow):
     category: str | None = None
     brand: str | None
     item_type: str | None
+    specifics: dict[str, str | None]
     condition: Condition
     market_price: Decimal | None
     discount_percent: int | None

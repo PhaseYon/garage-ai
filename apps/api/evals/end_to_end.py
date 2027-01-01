@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import httpx
 
+from evals.fields import fill_in
 from evals.judge import LISTING_PROMPT, ListingVerdict
 from evals.prices import is_fair, price_once, report
 from garage_ebay.config import get_settings
@@ -57,6 +58,8 @@ async def check_end_to_end(case: dict[str, Any]) -> bool:
     expected = case["end_to_end"]
     facts = {"product_name": expected["product_name"], "condition": case["condition"]}
     listing = await write_listing(facts)
+    category = match_category(listing.category_path or "")
+    filled = await fill_in(listing, category.id if category else None)
     with mocked_sales(case):
         evidence = await market.recent_sales(listing.search or "", Condition(case["condition"]))
     comparison = {
@@ -69,8 +72,8 @@ async def check_end_to_end(case: dict[str, Any]) -> bool:
     results = {
         "title": verdict.title_accurate and len(listing.title) <= 80,
         "description": verdict.description_accurate,
-        "category": match_category(listing.category_path or "")
-        == match_category(expected["category"]),
+        "category": category == match_category(expected["category"]),
+        "required fields": all(filled.values()),
         "price": is_fair(case, decision.price),
     }
     return report(
@@ -80,6 +83,7 @@ async def check_end_to_end(case: dict[str, Any]) -> bool:
         f"Search: {listing.search} ({len(evidence)} sales found)",
         f"Title: {listing.title}",
         f"Category: {listing.category_path}",
+        f"Filled in: {filled}",
         f"Price: {decision.price}",
         f"Judge: {verdict.explanation}",
     )

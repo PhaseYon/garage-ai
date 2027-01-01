@@ -31,6 +31,7 @@ from garage_ebay.models import Condition
 from garage_ebay.schemas import Comparable
 from garage_ebay.services import exports, research
 from garage_ebay.services.claude import Label, Listing, PriceDecision, ResearchError
+from garage_ebay.services.specifics import CategoryRules
 from garage_ebay.worker import run_worker
 
 STATIC = Path(__file__).parent / "static"
@@ -127,6 +128,15 @@ async def pretend_listing(facts: dict[str, str | None]) -> Listing:
     )
 
 
+async def pretend_fields(_: Listing, rules: CategoryRules) -> dict[str, str | None]:
+    if not rules.required:
+        return {}
+    async with step("Haiku", "Filling in the fields eBay requires") as entry:
+        filled: dict[str, str | None] = {n: rules.suggestions[n][0] for n in rules.required}
+        entry["result"] = ", ".join(filled)
+    return filled
+
+
 async def pretend_recent_sales(search: str, _: Condition) -> list[Comparable]:
     prices = sample_box(search)["prices"]
     sales = [sample_sale(search, price, days) for days, price in enumerate(prices, 3)]
@@ -180,6 +190,7 @@ patch.multiple(
     research,
     read_label=pretend_label,
     write_listing=pretend_listing,
+    fill_fields=pretend_fields,
     recent_sales=pretend_recent_sales,
     older_sales=pretend_older_sales,
     live_listings=pretend_live_listings,

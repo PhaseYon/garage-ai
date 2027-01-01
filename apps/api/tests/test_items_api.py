@@ -155,3 +155,24 @@ def test_exported_item_cannot_be_edited(client: TestClient, session: Session) ->
     session.commit()
 
     assert client.patch(f"/items/{item.id}", json={"title": "x"}).status_code == 409
+
+
+def test_a_box_needs_the_fields_ebay_requires(client: TestClient, session: Session) -> None:
+    url = f"/items/{ready_item(session).id}"
+
+    moved = client.patch(url, json={"category_id": "11197"}).json()
+    assert (moved["status"], moved["specifics"]) == ("scanned", {"Compatible Brand": None})
+
+    typed = {"Compatible Brand": "for hp", "Not a field": "x"}
+    filled = client.patch(url, json={"specifics": typed}).json()
+    assert (filled["status"], filled["specifics"]) == ("ready", {"Compatible Brand": "For HP"})
+
+    assert client.patch(url, json={"category_id": "112529"}).json()["specifics"] == {}
+
+
+def test_ebay_fields_are_looked_up_by_category(client: TestClient) -> None:
+    rules = client.get("/categories/11197/fields").json()
+
+    assert rules["required"] == ["Compatible Brand"]
+    assert "For HP" in rules["suggestions"]["Compatible Brand"]
+    assert client.get("/categories/112529/fields").json() == {"required": [], "suggestions": {}}

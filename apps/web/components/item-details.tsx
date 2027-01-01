@@ -6,6 +6,7 @@ export function ItemDetails({ item }: { item: Item }) {
     ["Category", item.category],
     ["Brand", item.brand],
     ["Type", item.item_type],
+    ...Object.entries(item.specifics),
     ["Condition", CONDITION_LABELS[item.condition]],
     ["Description", item.description],
   ];

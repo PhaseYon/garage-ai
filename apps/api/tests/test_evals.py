@@ -6,7 +6,7 @@ import pytest
 from pydantic import BaseModel
 
 from evals import __main__ as evals
-from evals import judge, labels, prices
+from evals import fields, judge, labels, prices
 from garage_ebay.models import Condition
 from garage_ebay.services import claude
 from garage_ebay.services.categories import match_category
@@ -42,7 +42,22 @@ class FakeClaude:
             return judge.ListingVerdict(
                 explanation="Fine.", title_accurate=True, description_accurate=True
             )
+        if answer is claude.FilledFields:
+            answers = {c["product_name"]: c["fields"] for c in fields.FIELD_CASES}
+            values = answers.get(facts["item"]["title"], {"Storage Capacity": "600 GB"})
+            filled = [claude.FilledField(name=k, value=v) for k, v in values.items() if v]
+            return claude.FilledFields(fields=filled)
         if answer is claude.Listing:
+            if any(c["product_name"] == facts["product_name"] for c in fields.FIELD_CASES):
+                return claude.Listing(
+                    product=facts["product_name"],
+                    search="",
+                    title=facts["product_name"],
+                    paragraphs=[],
+                    category_path=None,
+                    brand=None,
+                    item_type=None,
+                )
             if facts["product_name"] == LABEL_PRODUCT:
                 return claude.Listing(
                     product=LABEL_PRODUCT,
@@ -94,7 +109,14 @@ def run_evals(*words: str) -> str | None:
 
 @pytest.mark.parametrize(
     ("words", "calls"),
-    [([], 13), (["all"], 146), (["end", "to", "end"], 6), (["parts"], 9), (["label"], 86)],
+    [
+        ([], 13),
+        (["all"], 177),
+        (["fields"], 10),
+        (["end", "to", "end"], 6),
+        (["parts"], 9),
+        (["label"], 105),
+    ],
 )
 def test_good_answers_pass(fake: FakeClaude, words: list[str], calls: int) -> None:
     assert run_evals(*words) is None

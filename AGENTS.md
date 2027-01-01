@@ -7,7 +7,7 @@ Photograph a box's label, get a price and a listing, export one CSV for eBay Sel
 - **No comments or docstrings.** Names and small functions carry the meaning. The only exception is the Alembic migration header.
 - **DRY and small.** The owner skims this code. Reuse what exists, add no layer, option or dependency without a present need, and delete what you replace.
 - **Never automate eBay.** No scraping, bots or logged-in browser control. The app only produces a file that the owner uploads.
-- **Claude judges, Python calculates.** Haiku reads the label, writes the listing with its brand and type, marks bad matches by row number and decides the market price. Sonnet is only the judge in the evals. Python counts sales and works out discounts and fees in `services/pricing.py`.
+- **Claude judges, Python calculates.** Haiku reads the label, writes the listing and fills in eBay's fields for its category, marks bad matches by row number and decides the market price. Sonnet is only the judge in the evals. Python counts sales and works out discounts and fees in `services/pricing.py`.
 - **Respect every site's limits.** Outside lookups go through `services/sites.py`, and "too many requests" never means "not found".
 - **The owner is in charge.** Any item can be edited until it's exported, and only the owner exports. With an S3 bucket set, exports are scheduled to go live 24 hours later, so they can delete a bad one first. Without one, the file only makes drafts. Show their payout, but never warn about or block a low one.
 - **Labels stay private.** In S3, only `photos/` is public, and only cleaned photos of closed boxes go there.

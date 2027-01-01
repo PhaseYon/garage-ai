@@ -279,6 +279,16 @@ def check_item(app: Frame) -> None:
         pick_category(app)
         save(app)
         see(app, re.compile("^Ready to export"))
+    with step(app, "a category that requires more fields asks for them"):
+        edit(app)
+        app.get_by_role("textbox", name="Category").fill("11197")
+        save(app)
+        see(app, re.compile("Needs “Compatible Brand”"))
+        edit(app)
+        app.get_by_label("Compatible Brand").fill("for hp")
+        save(app)
+        see(app, "For HP")
+        see(app, re.compile("^Ready to export"))
     with step(app, "a box whose pricing failed is ready once you type a price and category"):
         open_item(app, "research_failed", "Obscure")
         see(app, re.compile("Claude is busy"))

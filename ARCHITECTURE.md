@@ -134,6 +134,7 @@ Clerk checks the password and signs a token. The API checks that token on every 
 - **Exports are stored as sent,** so "Download again" always gives the same file.
 - **`data/draft-header.csv` and `data/live-header.csv` are eBay's own headers.** A test fails if they change.
 - **The S3 bucket decides the file.** With one, `services/exports.py` makes scheduled listings with photo links. Without one, it makes drafts.
+- **The `category_fields` table says what eBay requires in each computer category.** It comes from eBay's own Seller Hub templates, saved on January 1, 2027 in `data/category-fields.json.gz`. Haiku fills in the fields for the category it picked, and a box isn't ready until every required one is filled. Other categories only ask for a brand and a type. If eBay changes its templates, download them again and load them in a new migration.
 - **`data/categories.csv.gz` is eBay's US category list** from June 2026. Replace it when eBay publishes a new one.
 
 See [apps/api/README.md](apps/api/README.md) for tests, checks and database changes. GitHub runs the checks on every push and marks the commit with a tick or a cross. It never deploys anything or calls Claude or the lookup sites.

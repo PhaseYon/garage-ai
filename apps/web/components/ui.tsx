@@ -17,6 +17,8 @@ type Variant = keyof typeof VARIANTS;
 export const inputClass =
   "min-h-12 w-full rounded-none border-b border-line bg-transparent py-2 text-ink placeholder:text-soft outline-none! focus:border-ink focus:shadow-[0_2px_0_var(--color-ink)] disabled:text-soft disabled:opacity-100";
 
+export const DETAIL_LIMIT = 65;
+
 export const checkboxClass = "size-6 shrink-0 accent-ink";
 
 export const linkClass = "-my-3 inline-block py-3 underline underline-offset-4";

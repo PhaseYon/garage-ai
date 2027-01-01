@@ -197,3 +197,19 @@ def test_a_live_row_has_everything_ebay_requires(session: Session) -> None:
         "RefundOption": "MoneyBack",
         "ShippingCostPaidByOption": "Buyer",
     }
+
+
+def test_ebay_fields_get_their_own_columns(session: Session) -> None:
+    kit = add_item(
+        session, specifics={"Compatible Brand": "For HP", "Compatible Series": "HP Envy"}
+    )
+    lamp = add_item(session)
+
+    rows = list(csv.reader(build_listings([kit, lamp], START).splitlines()))
+    columns = rows[-3]
+    filled, empty = (dict(zip(columns, row, strict=True)) for row in rows[-2:])
+
+    assert len(columns) == len(set(columns))
+    assert filled["C:Compatible Brand"] == "For HP"
+    assert filled["C:Compatible Series"] == "HP Envy"
+    assert (empty["C:Compatible Brand"], empty["C:Compatible Series"]) == ("", "")

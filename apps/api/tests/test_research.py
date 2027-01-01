@@ -26,6 +26,10 @@ from tests.conftest import FakeSites, jpeg, run_pricing, upload
 RECENT = "/v1/scrape"
 OLDER = "/v1/sold"
 LIVE = "/v1/active"
+PRINTER_TRAYS = (
+    "Computers/Tablets & Networking > Printers, Scanners & Supplies > "
+    "Printer & Scanner Parts & Accs > Feeders & Trays"
+)
 
 pytestmark = pytest.mark.usefixtures("aws")
 
@@ -54,6 +58,7 @@ class FakeClaude:
             brand="Sony",
             item_type="Headphones",
         )
+        self.fields: dict[str, str] = {}
         self.bad_rows: list[int] = []
         self.unsure = 0
         self.searches: list[bool] = []
@@ -78,6 +83,9 @@ class FakeClaude:
         self.facts.append(facts)
         if answer is claude.Listing:
             return self.listing
+        if answer is claude.FilledFields:
+            filled = [claude.FilledField(name=k, value=v) for k, v in self.fields.items()]
+            return claude.FilledFields(fields=filled)
         if answer is claude.BadMatches:
             bad = [claude.BadMatch(row=row, reason="For parts") for row in self.bad_rows]
             return claude.BadMatches(bad_matches=bad)
@@ -510,3 +518,35 @@ def test_the_local_worker_prices_boxes_without_sqs(
     asyncio.run(asyncio.wait_for(until_priced(), 5))
 
     assert current(client, session, item)["market_price"] == "200.00"
+
+
+@pytest.mark.parametrize(
+    ("fields", "specifics", "status"),
+    [
+        (
+            {"Compatible Brand": "For HP", "Color": "Black", "Made up": "x"},
+            {"Compatible Brand": "For HP", "Color": "Black"},
+            "ready",
+        ),
+        ({"Color": "x" * 66}, {"Compatible Brand": None}, "scanned"),
+    ],
+)
+def test_haiku_fills_in_the_fields_of_the_category(
+    client: TestClient,
+    session: Session,
+    item: Item,
+    sites: FakeSites,
+    fake: FakeClaude,
+    fields: dict[str, str],
+    specifics: dict[str, str | None],
+    status: str,
+) -> None:
+    sites.replies[RECENT] = [recent(180, 190, 200)]
+    fake.listing.category_path = PRINTER_TRAYS
+    fake.fields = fields
+
+    body = research_box(client, session, item)
+
+    assert body["category_id"] == "11197"
+    assert fake.facts[1]["required"] == ["Compatible Brand"]
+    assert (body["specifics"], body["status"]) == (specifics, status)

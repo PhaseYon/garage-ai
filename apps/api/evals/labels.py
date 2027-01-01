@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from evals.end_to_end import mocked_sales
+from evals.fields import fill_in
 from evals.prices import RUNS, is_fair, price_once, report
 from garage_ebay.models import Condition
 from garage_ebay.services import market
@@ -39,10 +40,14 @@ async def list_box(photo: bytes) -> tuple[dict[str, bool], str]:
         "condition": label.condition.value,
     }
     listing = await write_listing(facts)
+    category = match_category(listing.category_path or "")
+    filled = await fill_in(listing, category.id if category else None)
     sales = await market.recent_sales(listing.search, label.condition)
     decision = await price_once({**facts, "product": listing.product}, sales)
-    category = match_category(listing.category_path or "")
-    text = " ".join([label.product, listing.title, *listing.paragraphs, listing.item_type or ""])
+    values = [value for value in filled.values() if value]
+    text = " ".join(
+        [label.product, listing.title, *listing.paragraphs, listing.item_type or "", *values]
+    )
     results |= {
         "new": label.condition is Condition.NEW,
         "title": "600" in listing.title and len(listing.title) <= 80,
@@ -51,11 +56,12 @@ async def list_box(photo: bytes) -> tuple[dict[str, bool], str]:
         "type": bool(listing.item_type),
         "nothing from the note": not FROM_THE_NOTE.search(text),
         "category": category is not None and category.id == HARD_DRIVES,
+        "fields": all(filled.values()) and filled.get("Storage Capacity") == "600 GB",
         "price": is_fair(SALES, decision.price),
     }
     category_name = category.path if category else listing.category_path
     note = f"{listing.search} ({len(sales)} sales) | {listing.title} | {category_name}"
-    return results, f"{note} | {listing.item_type} | ${decision.price}"
+    return results, f"{note} | {listing.item_type} | {filled} | ${decision.price}"
 
 
 async def check_label(case: dict[str, Any]) -> bool:

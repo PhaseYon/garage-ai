@@ -46,6 +46,7 @@ export interface Item {
   category: string | null;
   brand: string | null;
   item_type: string | null;
+  specifics: Record<string, string | null>;
   condition: Condition;
   market_price: string | null;
   discount_percent: number | null;
@@ -71,6 +72,11 @@ export interface UploadLink {
 export interface Category {
   id: string;
   path: string;
+}
+
+export interface CategoryRules {
+  required: string[];
+  suggestions: Record<string, string[]>;
 }
 
 export interface Export {

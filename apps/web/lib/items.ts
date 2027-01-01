@@ -49,6 +49,7 @@ const missingText = (item: Item) =>
       !item.category_id && "a category",
       !item.brand && "a brand",
       !item.item_type && "a type",
+      ...Object.entries(item.specifics).map(([name, value]) => !value && `“${name}”`),
       !item.photos.length && "a photo",
     ].filter((missing) => missing !== false),
   );

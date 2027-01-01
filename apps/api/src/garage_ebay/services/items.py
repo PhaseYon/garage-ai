@@ -12,6 +12,7 @@ from garage_ebay.models import (
     ResearchState,
 )
 from garage_ebay.services.pricing import asking_price
+from garage_ebay.services.specifics import find_rules, fit_specifics
 
 DRAFT_STATUSES = {ItemStatus.SCANNED, ItemStatus.READY}
 EDITABLE_STATUSES = DRAFT_STATUSES | {ItemStatus.FAILED, ItemStatus.ENDED}
@@ -44,7 +45,7 @@ def get_preferences(session: Session) -> Preferences:
 def is_complete(item: Item, preferences: Preferences) -> bool:
     priced = asking_price(item, preferences) is not None and item.research_state not in RESEARCHING
     details = item.title, item.category_id, item.brand, item.item_type, item.photos
-    return priced and all(details)
+    return priced and all(details) and all(item.specifics.values())
 
 
 def refresh_draft_status(item: Item, preferences: Preferences) -> None:
@@ -68,8 +69,10 @@ def update_item(session: Session, item: Item, changes: dict[str, Any]) -> None:
     lock_editable(session, item)
     if changes.keys() & {"market_price", "discount_percent"}:
         item.final_price = None
+    specifics = {**item.specifics, **changes.pop("specifics", {})}
     for name, value in changes.items():
         setattr(item, name, value)
+    item.specifics = fit_specifics(find_rules(session, item.category_id), specifics)
     save_edit(session, item)
 
 
@@ -82,7 +85,7 @@ def set_status(session: Session, item: Item, status: ItemStatus) -> None:
         raise ItemRuleError(f"An item that is {item.status} can't become {status}.")
     if status is ItemStatus.READY and not is_complete(item, get_preferences(session)):
         raise ItemRuleError(
-            "This item needs a title, category, brand, type, photo and price first."
+            "This item needs a title, photo, price and every field eBay requires first."
         )
     item.status = status
     session.commit()

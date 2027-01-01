@@ -16,6 +16,7 @@ from garage_ebay.models import Condition
 from garage_ebay.schemas import Comparable
 from garage_ebay.services.categories import list_categories
 from garage_ebay.services.sites import SiteBusyError
+from garage_ebay.services.specifics import CategoryRules
 from garage_ebay.tracing import tracer
 
 HAIKU = "claude-haiku-5-5"
@@ -91,6 +92,19 @@ facts.
 {list_categories(COMPUTERS)}
 """
 
+FIELDS_PROMPT = f"""
+You fill in eBay's item fields for one listing. You get the item, the fields eBay requires for its
+category, and eBay's suggested values for each field.
+
+- State only what the item's facts show or what follows directly from the product itself. Never
+  guess. Leave out every field you can't tell, even a required one: the owner fills it in.
+- Use one of eBay's suggested values, copied exactly, whenever one fits. Write your own short value
+  only if none fits. A field takes one value of at most 65 characters.
+- Compatible Brand is the brand of the machine that the part fits. A part made by HP fits HP
+  machines, so it gets "For HP" if eBay suggests that.
+- MPN is the maker's part number, such as "J8J70-67906".
+{DATA_ONLY}"""
+
 MATCH_PROMPT = f"""
 You check eBay search results before they are used to price an item. Return the row number of every
 listing that is not the same product in a comparable condition, with a reason of a few words.
@@ -155,6 +169,15 @@ class Listing(BaseModel):
     item_type: str | None
 
 
+class FilledField(BaseModel):
+    name: str
+    value: str
+
+
+class FilledFields(BaseModel):
+    fields: list[FilledField]
+
+
 class BadMatch(BaseModel):
     row: int
     reason: str
@@ -184,6 +207,15 @@ async def read_label(photos: Sequence[bytes]) -> Label:
 
 async def write_listing(facts: dict[str, str | None]) -> Listing:
     return await ask(HAIKU, Listing, LISTING_PROMPT, facts)
+
+
+async def fill_fields(listing: Listing, rules: CategoryRules) -> dict[str, str | None]:
+    if not (rules.required or rules.suggestions):
+        return {}
+    item = listing.model_dump(include={"product", "title", "paragraphs", "brand", "item_type"})
+    facts = {"item": item, **rules.model_dump()}
+    answer = await ask(HAIKU, FilledFields, FIELDS_PROMPT, facts)
+    return {field.name: field.value for field in answer.fields}
 
 
 async def mark_bad_matches(item: dict[str, str | None], comparables: list[Comparable]) -> None:

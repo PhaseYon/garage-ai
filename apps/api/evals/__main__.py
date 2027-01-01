@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from evals.end_to_end import check_end_to_end
+from evals.fields import FIELD_CASES, check_fields
 from evals.labels import LABEL_CASES, check_label
 from evals.prices import check_price, judge_works
 
@@ -21,7 +22,8 @@ END_TO_END_TESTS: list[Test] = [
 ]
 PRICE_TESTS: list[Test] = [(case["name"], check_price, case) for case in CASES]
 LABEL_TESTS: list[Test] = [(case["name"], check_label, case) for case in LABEL_CASES]
-ALL_TESTS = END_TO_END_TESTS + PRICE_TESTS + LABEL_TESTS
+FIELD_TESTS: list[Test] = [(case["name"], check_fields, case) for case in FIELD_CASES]
+ALL_TESTS = END_TO_END_TESTS + PRICE_TESTS + LABEL_TESTS + FIELD_TESTS
 
 
 def choose(words: Sequence[str]) -> list[Test]:
@@ -38,7 +40,8 @@ async def main(words: Sequence[str]) -> None:
     if not tests:
         names = "\n  ".join(name for name, *_ in ALL_TESTS)
         sys.exit(f"No test has that name. Pick one of these, or all:\n  {names}")
-    if not await judge_works(CASES[0]):
+    needs_judge = any(check in (check_end_to_end, check_price) for _, check, _ in tests)
+    if needs_judge and not await judge_works(CASES[0]):
         sys.exit("FAIL  The judge accepted bad reasoning or rejected good reasoning. Fix it first.")
     for done, (name, check, case) in enumerate(tests):
         if not await check(case):

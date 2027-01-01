@@ -6,25 +6,25 @@ import { useAction } from "@/lib/hooks";
 import type { Item, ItemProps } from "@/lib/types";
 import { CategoryField } from "./category-field";
 import { ConditionOptions } from "./condition-options";
-import { Field, Form, inputClass } from "./ui";
+import { SpecificsFields } from "./specifics-fields";
+import { DETAIL_LIMIT, Field, Form, inputClass } from "./ui";
 
 const TITLE_LIMIT = 80;
-const DETAIL_LIMIT = 65;
 
-const FIELDS = [
-  "title",
-  "description",
-  "category_id",
-  "brand",
-  "item_type",
-  "condition",
-  "market_price",
-  "discount_percent",
-  "final_price",
-] as const;
-
-type FieldName = (typeof FIELDS)[number];
+type FieldName =
+  | "title"
+  | "description"
+  | "category_id"
+  | "brand"
+  | "item_type"
+  | "condition"
+  | "market_price"
+  | "discount_percent"
+  | "final_price"
+  | `C:${string}`;
 type Draft = Partial<Record<FieldName, string>>;
+
+const isSpecific = (name: FieldName): name is `C:${string}` => name.startsWith("C:");
 
 export type ItemDraft = ReturnType<typeof useItemDraft>;
 
@@ -33,7 +33,8 @@ export function useItemDraft({ item, onChange }: ItemProps) {
   const [draft, setDraft] = useState<Draft>({});
   const { busy, error, run, clearError } = useAction();
 
-  const saved = (name: FieldName) => String(item[name] ?? "");
+  const saved = (name: FieldName) =>
+    String((isSpecific(name) ? item.specifics[name.slice(2)] : item[name]) ?? "");
   const value = (name: FieldName) => draft[name] ?? saved(name);
   const set = (name: FieldName, next: string) =>
     setDraft((current) => ({ ...current, [name]: next }));
@@ -43,7 +44,9 @@ export function useItemDraft({ item, onChange }: ItemProps) {
     onChange: (event: { target: { value: string } }) => set(name, event.target.value),
   });
 
-  const changed = FIELDS.filter((name) => value(name) !== saved(name));
+  const changed = (Object.keys(draft) as FieldName[]).filter((name) => value(name) !== saved(name));
+  const entries = (names: FieldName[], start = 0) =>
+    Object.fromEntries(names.map((name) => [name.slice(start), value(name).trim() || null]));
 
   const stop = () => {
     setEditing(false);
@@ -53,7 +56,10 @@ export function useItemDraft({ item, onChange }: ItemProps) {
 
   const save = async () => {
     if (changed.length) {
-      const changes = Object.fromEntries(changed.map((name) => [name, value(name).trim() || null]));
+      const changes = {
+        ...entries(changed.filter((name) => !isSpecific(name))),
+        specifics: entries(changed.filter(isSpecific), 2),
+      };
       onChange(await api<Item>(`/items/${item.id}`, "PATCH", changes));
     }
     stop();
@@ -62,6 +68,7 @@ export function useItemDraft({ item, onChange }: ItemProps) {
   return {
     busy,
     error,
+    filled: Object.keys(item.specifics),
     value,
     set,
     control,
@@ -103,6 +110,13 @@ export function ItemForm({ draft }: { draft: ItemDraft }) {
             <input maxLength={DETAIL_LIMIT} {...control("item_type")} />
           </Field>
         </div>
+        {value("category_id") && (
+          <SpecificsFields
+            key={value("category_id")}
+            draft={draft}
+            categoryId={value("category_id")}
+          />
+        )}
         <Field label="Condition">
           <select {...control("condition")}>
             <ConditionOptions />
