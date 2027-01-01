@@ -143,7 +143,7 @@ class FakeSites:
 @pytest.fixture(autouse=True)
 def sites(monkeypatch: pytest.MonkeyPatch) -> FakeSites:
     fake = FakeSites()
-    for name in ("SOLDCOMPS", "COMPSAPI"):
+    for name in ("SOLDCOMPS", "COMPSAPI", "RATES"):
         site = Site(name, "https://example.com", per_minute=60)
         site.client = httpx.AsyncClient(
             base_url="https://example.com", transport=httpx.MockTransport(fake.answer)

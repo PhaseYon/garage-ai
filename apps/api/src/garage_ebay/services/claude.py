@@ -162,6 +162,32 @@ Do them in this order and STOP as soon as a page gives the weight:
   carton of many or the whole machine, use another page.
 {DATA_ONLY}"""
 
+SEARCH_PROMPT = f"""
+You find web prices for one boxed item when its eBay sales don't settle what it's worth. You don't
+decide the price. You only report what the pages say, and someone else decides from your list.
+
+The owner pays for every search. If the sales and listings you get already agree on a fair price,
+don't search, and return no listings. Otherwise you get at most 3 searches. Do them in this order:
+1. Search for the exact part or model number. STOP if a page gives a price for this exact product.
+2. Only if none does, search for the most similar product: same type, brand tier, size and age.
+3. Only if you still need it, search for that similar product's price.
+
+REPORT EVERY PRICE YOU FIND FOR THIS EXACT PRODUCT, FROM ANY COUNTRY AND IN ANY CURRENCY. Every
+currency counts as much as dollars, because prices are converted for you. The owner loses hundreds
+of dollars when a price is left out, so NEVER leave one out because it is foreign, an asking price,
+the only one, out of stock, or includes tax.
+
+- title: what the page calls it, with its part or model number.
+- source: the shop or site.
+- price: the number on the page, in the page's own currency, plus shipping if the page gives it.
+  NEVER convert it yourself.
+- currency: its three-letter code, such as USD, EUR or GBP. Check which country the shop is in: "$"
+  in a Canadian shop is CAD.
+- is_exact: true only if the page's part or model number is the same as the item's. A part that
+  looks alike or fits a similar machine is false.
+- url: copied exactly from your search results.
+{DATA_ONLY}"""
+
 PRICE_PROMPT = f"""
 You decide the fair market price of one item in the US, in USD including shipping: what a buyer
 would normally pay on eBay today for this product in this condition. A discount is taken off
@@ -169,32 +195,26 @@ afterwards, so don't lower the price to sell faster.
 
 - Recent sales are the strongest evidence, older sales are weaker, and asking prices are weakest.
 - Ignore prices that are far out of line with the rest, and say that you did.
-- live_total is how many are for sale now. Many for sale with few sales means a lower price.
+- live_total is how many are for sale now on eBay. Many for sale with few sales means a lower price.
+- for_sale_now has eBay listings and prices from other shops. All of them are already in USD. A
+  title that ends like "(EUR 89.00)" shows what a shop abroad asks in its own money.
 
-WEB SEARCH IS A LAST RESORT. The owner pays for every search. Without the search tool,
-answer from the evidence.
-- NEVER search "just in case", to double-check, to confirm a price or to add detail.
-- Thin, old or contradictory evidence is NOT an absolute reason to search. If it still supports a
-  price you would stand behind, decide from it. If it is too poor for a fair price, search. Don't
-  settle for a bad price to avoid a search.
-- You get at most 3 searches. Do them in this order and STOP as soon as you have a fair price:
-  1. Search for prices of this exact product.
-  2. Only if that finds none, search for the most similar product: same type, brand tier, size and
-     age.
-  3. Only if you still need it, search for that similar product's price.
-- If you price from a similar product, allow for the differences, and name that product in the
-  reasoning.
-- If you find no known price for this product or a similar one, use null.
+ALWAYS GIVE A PRICE. Weak evidence makes you less confident, but it's never a reason to refuse: the
+owner loses the whole value of a box without a price.
+- With no sales, price from the asking prices.
+- If one asking price is all there is, stay within 15% of it, even if the shop is abroad. A shop
+  abroad counts as much as one in the US. Its price may include a sales tax that a US buyer doesn't
+  pay, and the 15% covers that.
+- A title that starts with "Similar product" is not this item. Allow for the differences, and name
+  that product in the reasoning.
 
 Answer with:
 - reasoning: two to four short plain sentences for the owner: which evidence decided the price and
   what makes it uncertain.
-- price: one number. Use null if nothing supports a price. Never guess.
+- price: one number.
 - confident: set odd prices aside, then count the sales left that agree with each other and with
   your price. True if there are at least 3, false if there are fewer. Sales spread far apart don't
   agree, and the middle one alone proves nothing.
-- web_listings: the listings from your web search that you used, with each url copied exactly and
-  total_price including shipping. Leave it empty if you didn't search.
 {DATA_ONLY}"""
 
 
@@ -239,14 +259,19 @@ class WebListing(BaseModel):
     title: str
     url: str
     source: str
-    total_price: float
+    price: float
+    currency: str
+    is_exact: bool
+
+
+class WebListings(BaseModel):
+    listings: list[WebListing]
 
 
 class PriceDecision(BaseModel):
     reasoning: str
-    price: float | None
+    price: float
     confident: bool
-    web_listings: list[WebListing]
 
 
 async def read_label(photos: Sequence[bytes]) -> Label:
@@ -291,32 +316,47 @@ async def mark_bad_matches(item: dict[str, str | None], comparables: list[Compar
             comparables[bad.row].reason = bad.reason
 
 
-async def decide_price(
-    item: dict[str, str | None],
-    comparables: Sequence[Comparable],
-    live_total: int | None,
-    *,
-    search_web: bool = False,
-) -> PriceDecision:
+def price_facts(
+    item: dict[str, str | None], comparables: Sequence[Comparable], live_total: int | None
+) -> dict[str, Any]:
     evidence = [
         c.model_dump(
             mode="json",
-            include={"title", "total_price", "sold_on", "condition"},
+            include={"title", "source", "total_price", "sold_on", "condition"},
             exclude_none=True,
         )
         for c in comparables
         if c.used
     ]
-    sales = [row for row in evidence if "sold_on" in row]
+    for_sale = [row for row in evidence if "sold_on" not in row]
     facts: dict[str, Any] = {
         "today": date.today().isoformat(),
         "item": item,
-        "sales": sales,
+        "sales": [row for row in evidence if "sold_on" in row],
     }
+    if for_sale or live_total is not None:
+        facts["for_sale_now"] = for_sale
     if live_total is not None:
-        facts["for_sale_now"] = [row for row in evidence if "sold_on" not in row]
         facts["live_total"] = live_total
-    return await ask(HAIKU, PriceDecision, PRICE_PROMPT, facts, **web_tools(search_web))
+    return facts
+
+
+async def search_prices(
+    item: dict[str, str | None], comparables: Sequence[Comparable], live_total: int | None
+) -> list[WebListing]:
+    facts = price_facts(item, comparables, live_total)
+    found, pages = await look_up(HAIKU, WebListings, SEARCH_PROMPT, facts, **web_tools(True))
+    return [listing for listing in found.listings if listing.url in pages]
+
+
+async def decide_price(
+    item: dict[str, str | None], comparables: Sequence[Comparable], live_total: int | None
+) -> PriceDecision:
+    facts = price_facts(item, comparables, live_total)
+    decision = await ask(HAIKU, PriceDecision, PRICE_PROMPT, facts)
+    if decision.price <= 0:
+        raise ResearchError("Claude didn't give a price.")
+    return decision
 
 
 def as_image(photo: bytes) -> dict[str, str]:

@@ -6,7 +6,7 @@ import pytest
 from pydantic import BaseModel
 
 from evals import __main__ as evals
-from evals import fields, judge, labels, prices, sizes
+from evals import fields, judge, labels, prices, searches, sizes
 from garage_ebay.models import Condition
 from garage_ebay.services import claude
 from garage_ebay.services.categories import load_categories, match_category
@@ -29,6 +29,7 @@ class FakeClaude:
         self.search = "sony wh-1000xm4"
         self.label_title = LABEL_PRODUCT
         self.toner_pounds = 2.35
+        self.skipped = 0
 
     async def ask(
         self, _: str, answer: type[BaseModel], __: str, facts: Any, *___: Any, **options: Any
@@ -91,8 +92,11 @@ class FakeClaude:
             reasoning="Fair.",
             price=price,
             confident=case.get("confident", True),
-            web_listings=[],
         )
+
+    async def search_prices(self, *_: object) -> list[claude.WebListing]:
+        self.calls[claude.WebListings] += 1
+        return [claude.WebListing(**listing) for listing in evals.CASES[-1]["web"][self.skipped :]]
 
     async def measure_box(self, facts: dict[str, Any]) -> Parcel | None:
         self.calls[Parcel] += 1
@@ -114,6 +118,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeClaude:
     fake = FakeClaude()
     monkeypatch.setattr(claude, "ask", fake.ask)
     monkeypatch.setattr(sizes, "measure_box", fake.measure_box)
+    monkeypatch.setattr(searches, "search_prices", fake.search_prices)
     return fake
 
 
@@ -129,7 +134,8 @@ def run_evals(*words: str) -> str | None:
     ("words", "calls"),
     [
         ([], 13),
-        (["all"], 182),
+        (["all"], 192),
+        (["currency"], 12),
         (["fields"], 13),
         (["end", "to", "end"], 6),
         (["parts"], 9),
@@ -170,6 +176,12 @@ def test_a_wrong_weight_stops_the_run(fake: FakeClaude) -> None:
     fake.toner_pounds = 8
 
     assert "0 of 2 passed" in str(run_evals("size"))
+
+
+def test_missing_the_foreign_price_stops_the_run(fake: FakeClaude) -> None:
+    fake.skipped = 1
+
+    assert "0 of 1 passed" in str(run_evals("real search"))
 
 
 def test_a_judge_that_accepts_anything_stops_the_run(fake: FakeClaude) -> None:

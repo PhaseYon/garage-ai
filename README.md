@@ -180,7 +180,7 @@ uv run --with playwright python ../demo/click_through.py
 
 - **Photos:** `apps/api/data/live-photos` for `live`, `apps/api/data/photos` for the website, or S3 when online. Location data is removed. In S3, label photos are private and kept until you delete the box.
 - **Everything else:** Postgres, in a Docker volume or on Neon. `docker compose down -v` deletes the Docker one for good.
-- **Sent out:** when AI pricing is on, the label photos go to Anthropic, and the product name and condition go to Anthropic, SoldComps and CompsAPI. Online, anyone with the link can open a photo of a closed box, because eBay has to load it. If you add their keys, Grafana gets the pricing traces and Sentry gets errors.
+- **Sent out:** when AI pricing is on, the label photos go to Anthropic, and the product name and condition go to Anthropic, SoldComps and CompsAPI. Frankfurter, the free exchange-rate site, only gets a currency code. Online, anyone with the link can open a photo of a closed box, because eBay has to load it. If you add their keys, Grafana gets the pricing traces and Sentry gets errors.
 
 ## The code
 

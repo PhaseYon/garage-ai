@@ -5,9 +5,15 @@ from statistics import median
 from typing import Any
 
 from evals.judge import REASONING_PROMPT, ReasoningVerdict
+from evals.sites import mocked_site, rand_rate
 from garage_ebay.schemas import Comparable
-from garage_ebay.services import claude
-from garage_ebay.services.claude import PriceDecision, decide_price, mark_bad_matches
+from garage_ebay.services import claude, market
+from garage_ebay.services.claude import (
+    PriceDecision,
+    WebListing,
+    decide_price,
+    mark_bad_matches,
+)
 
 RUNS = 3
 MAX_SPREAD = 0.15
@@ -33,9 +39,13 @@ def comparables(case: dict[str, Any]) -> list[Comparable]:
 
 
 async def price_once(
-    item: dict[str, str | None], evidence: list[Comparable], live_total: int | None = None
+    item: dict[str, str | None],
+    evidence: list[Comparable],
+    live_total: int | None = None,
+    web: Sequence[WebListing] = (),
 ) -> PriceDecision:
     await mark_bad_matches(item, evidence)
+    evidence += await market.web_prices(web, only_exact=any(c.used for c in evidence))
     return await decide_price(item, evidence, live_total)
 
 
@@ -79,9 +89,11 @@ async def judge_works(case: dict[str, Any]) -> bool:
 async def check_price(case: dict[str, Any]) -> bool:
     item = {"product": case["product"], "condition": case["condition"]}
     evidence = [comparables(case) for _ in range(RUNS)]
-    decisions = await asyncio.gather(
-        *(price_once(item, found, case.get("live_total")) for found in evidence)
-    )
+    web = [WebListing(**listing) for listing in case.get("web", [])]
+    with mocked_site(market.RATES, rand_rate):
+        decisions = await asyncio.gather(
+            *(price_once(item, found, case.get("live_total"), web) for found in evidence)
+        )
     prices = [decision.price for decision in decisions]
     verdict = await judge(case, evidence[0], prices[0], decisions[0].reasoning)
     results = {

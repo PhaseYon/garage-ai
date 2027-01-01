@@ -114,5 +114,51 @@
       ["New HP 507127-B21 300GB SAS 2.5 10K HDD", 290, 21]
     ],
     "fair_price": [20, 290]
+  },
+  {
+    "name": "Foreign currency: the HP belt that came back with no price, then $49",
+    "confident": false,
+    "product": "HP 7QR88-67083 Belt with Pulley SVC",
+    "condition": "new",
+    "live_total": 0,
+    "sales": [],
+    "web": [
+      {
+        "title": "7QR88-67083 Belt with Pulley SVC",
+        "url": "https://shop.partserve.co.za/products/classification/H/HG?page=28",
+        "source": "PartServe Shop",
+        "price": 5107.15,
+        "currency": "ZAR",
+        "is_exact": true
+      },
+      {
+        "title": "C7770-60014 Carriage Belt 42\" HP Designjet 500 500ps 800 800ps 510 510ps Pulley",
+        "url": "https://www.ebay.com/p/2225679028",
+        "source": "ebay",
+        "price": 42.75,
+        "currency": "USD",
+        "is_exact": false
+      },
+      {
+        "title": "New C7770-60014 42\" Designjet 500/510/800 Carriage Belt w/Pulley",
+        "url": "https://www.designjetstore.com/product-page/new-c7770-60014-42-designjet-500-510-800-carriage-belt-w-pulley",
+        "source": "designjetstore.com",
+        "price": 49,
+        "currency": "USD",
+        "is_exact": false
+      },
+      {
+        "title": "HP Designjet 500 / 800 42-inch Carriage Belt C7770-60014",
+        "url": "https://www.lpscomputer.com/products/c7770-60014-designjet-500-800-42-carriage-belt",
+        "source": "lpscomputer.com",
+        "price": 49.5,
+        "currency": "USD",
+        "is_exact": false
+      }
+    ],
+    "fair_price": [
+      240,
+      330
+    ]
   }
 ]

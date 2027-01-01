@@ -24,6 +24,7 @@ from garage_ebay.services.claude import (
     mark_bad_matches,
     measure_box,
     read_label,
+    search_prices,
     write_listing,
 )
 from garage_ebay.services.items import refresh_draft_status
@@ -31,7 +32,7 @@ from garage_ebay.services.market import (
     live_listings,
     older_sales,
     recent_sales,
-    to_comparables,
+    web_prices,
 )
 from garage_ebay.services.photos import read_labels
 from garage_ebay.services.pricing import RECENT, enough_sales, to_cents
@@ -157,10 +158,8 @@ async def find_price(item_id: uuid.UUID, findings: Findings, box: Box) -> PriceD
         findings.checked = len(findings.comparables)
         await in_session(save_findings, item_id, findings)
 
-    async def decide(*, search_web: bool = False) -> PriceDecision:
-        return await decide_price(
-            item, findings.comparables, findings.live_total, search_web=search_web
-        )
+    async def decide() -> PriceDecision:
+        return await decide_price(item, findings.comparables, findings.live_total)
 
     await gather_evidence(add_recent())
     if enough_sales(good_sales(findings.comparables), since=date.today() - RECENT):
@@ -172,9 +171,12 @@ async def find_price(item_id: uuid.UUID, findings: Findings, box: Box) -> PriceD
         decision = await decide()
         if decision.confident:
             return decision
-    decision = await decide(search_web=True)
-    findings.comparables += to_comparables(w.model_dump() for w in decision.web_listings)
-    return decision
+    found = await search_prices(item, findings.comparables, findings.live_total)
+    has_price = any(c.used for c in findings.comparables)
+    add_new(findings, await web_prices(found, only_exact=has_price))
+    if not any(c.used for c in findings.comparables):
+        raise ResearchError(NO_PRICE)
+    return await decide()
 
 
 def add_new(findings: Findings, found: Iterable[Comparable]) -> None:
@@ -259,7 +261,7 @@ def save_price(
     session: Session, item_id: uuid.UUID, findings: Findings, decision: PriceDecision
 ) -> None:
     item = lock_unfinished(session, item_id)
-    price = to_cents(Decimal(str(decision.price))) if decision.price else None
+    price = to_cents(Decimal(str(decision.price)))
     item.price_runs.append(
         PriceRun(
             comparables=[c.model_dump(mode="json") for c in findings.comparables],
@@ -268,12 +270,9 @@ def save_price(
         )
     )
     item.research_findings = None
-    item.market_price = price or item.market_price
-    confident = price and decision.confident and enough_sales(good_sales(findings.comparables))
+    item.market_price = price
+    confident = decision.confident and enough_sales(good_sales(findings.comparables))
     item.research_state = ResearchState.READY if confident else ResearchState.LOW_CONFIDENCE
-    if not price:
-        item.research_state = ResearchState.FAILED
-        item.research_error = NO_PRICE
     refresh_draft_status(item)
     session.commit()
 

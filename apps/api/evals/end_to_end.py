@@ -9,21 +9,12 @@ import httpx
 from evals.fields import fill_in
 from evals.judge import LISTING_PROMPT, ListingVerdict
 from evals.prices import is_fair, price_once, report
+from evals.sites import mocked_site
 from garage_ebay.config import get_settings
 from garage_ebay.models import Condition
-from garage_ebay.services import claude, market, sites
+from garage_ebay.services import claude, market
 from garage_ebay.services.categories import match_category
 from garage_ebay.services.research import complete_listing
-
-
-def refuse(request: httpx.Request) -> httpx.Response:
-    raise httpx.ConnectError(f"Evals never call {request.url.host}")
-
-
-for site in (market.SOLDCOMPS, market.COMPSAPI):
-    site.client = httpx.AsyncClient(
-        base_url="https://mock.test", transport=httpx.MockTransport(refuse)
-    )
 
 
 @contextmanager
@@ -45,11 +36,9 @@ def mocked_sales(case: dict[str, Any]) -> Iterator[None]:
             return httpx.Response(200, json={"items": sales})
         return httpx.Response(404, json={})
 
-    mock = httpx.AsyncClient(base_url="https://mock.test", transport=httpx.MockTransport(answer))
     with (
-        patch.object(market.SOLDCOMPS, "client", mock),
+        mocked_site(market.SOLDCOMPS, answer),
         patch.object(get_settings(), "soldcomps_api_key", "mock"),
-        patch.object(sites, "take_turn", lambda *_: 0),
     ):
         yield
 

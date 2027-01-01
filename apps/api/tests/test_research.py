@@ -12,12 +12,13 @@ from pydantic import BaseModel
 from sqlalchemy import Connection, Engine, select, text
 from sqlalchemy.orm import Session
 
+from evals.sites import fake_client, refuse
 from garage_ebay import worker
 from garage_ebay.config import get_settings
 from garage_ebay.db import in_session
 from garage_ebay.lambdas import pricing
 from garage_ebay.models import Condition, Garage, Item, ItemStatus, Photo, ResearchState
-from garage_ebay.services import claude, queue, research
+from garage_ebay.services import claude, market, queue, research
 from garage_ebay.services.claude import ResearchError
 from garage_ebay.services.photos import label_keys
 from garage_ebay.services.pricing import payout_before_shipping
@@ -30,6 +31,7 @@ from tests.conftest import FakeSites, add_item, jpeg, run_pricing, upload
 RECENT = "/v1/scrape"
 OLDER = "/v1/sold"
 LIVE = "/v1/active"
+ZAR_RATE = "/v2/rate/ZAR/USD"
 PRINTER_TRAYS = (
     "Computers/Tablets & Networking > Printers, Scanners & Supplies > "
     "Printer & Scanner Parts & Accs > Feeders & Trays"
@@ -70,9 +72,11 @@ class FakeClaude:
         self.searched_fields: dict[str, str] = {}
         self.bad_rows: list[int] = []
         self.unsure = 0
-        self.searches: list[bool] = []
+        self.decisions = 0
+        self.searches = 0
+        self.found = [belt(250)]
         self.price: claude.PriceDecision | Exception = claude.PriceDecision(
-            reasoning="Three recent sales.", price=200, confident=True, web_listings=[]
+            reasoning="Three recent sales.", price=200, confident=True
         )
 
     async def ask(
@@ -103,9 +107,13 @@ class FakeClaude:
             return claude.BadMatches(bad_matches=bad)
         if isinstance(self.price, Exception):
             raise self.price
-        self.searches.append(search_web)
-        unsure = len(self.searches) <= self.unsure
+        self.decisions += 1
+        unsure = self.decisions <= self.unsure
         return self.price.model_copy(update={"confident": False} if unsure else {})
+
+    async def search_prices(self, *_: object) -> list[claude.WebListing]:
+        self.searches += 1
+        return self.found
 
     async def measure_box(self, facts: dict[str, Any]) -> Parcel | None:
         self.measured.append(facts)
@@ -117,6 +125,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeClaude:
     fake = FakeClaude()
     monkeypatch.setattr(claude, "ask", fake.ask)
     monkeypatch.setattr(research, "measure_box", fake.measure_box)
+    monkeypatch.setattr(research, "search_prices", fake.search_prices)
     return fake
 
 
@@ -259,10 +268,10 @@ def test_thin_sales_add_older_sales_and_live_listings(
 @pytest.mark.parametrize(
     ("unsure", "paths", "searches", "state"),
     [
-        (0, [RECENT], [False], "ready"),
-        (1, [RECENT, OLDER, LIVE], [False, False], "ready"),
-        (2, [RECENT, OLDER, LIVE], [False, False, True], "ready"),
-        (3, [RECENT, OLDER, LIVE], [False, False, True], "low_confidence"),
+        (0, [RECENT], 0, "ready"),
+        (1, [RECENT, OLDER, LIVE], 0, "ready"),
+        (2, [RECENT, OLDER, LIVE], 1, "ready"),
+        (3, [RECENT, OLDER, LIVE], 1, "low_confidence"),
     ],
 )
 def test_an_unsure_price_moves_on_to_the_next_source(
@@ -273,7 +282,7 @@ def test_an_unsure_price_moves_on_to_the_next_source(
     fake: FakeClaude,
     unsure: int,
     paths: list[str],
-    searches: list[bool],
+    searches: int,
     state: str,
 ) -> None:
     sites.replies |= {RECENT: [recent(20, 90, 300)], OLDER: [older(150)], LIVE: [live(250)]}
@@ -285,39 +294,101 @@ def test_an_unsure_price_moves_on_to_the_next_source(
     assert (body["research_state"], body["market_price"]) == (state, "200.00")
 
 
-def test_web_search_alone_is_low_confidence(
+def belt(price: float, currency: str = "USD", *, is_exact: bool = True) -> claude.WebListing:
+    return claude.WebListing(
+        title="Belt",
+        url=f"https://shop.com/{price}",
+        source="Shop",
+        price=price,
+        currency=currency,
+        is_exact=is_exact,
+    )
+
+
+def rate(dollars: float) -> httpx.Response:
+    return httpx.Response(200, json={"base": "ZAR", "quote": "USD", "rate": dollars})
+
+
+@pytest.mark.parametrize(
+    ("found", "evidence"),
+    [
+        (
+            [belt(49, is_exact=False), belt(5000, "ZAR"), belt(6000, "ZAR")],
+            [("Belt (ZAR 5,000.00)", "250.00"), ("Belt (ZAR 6,000.00)", "300.00")],
+        ),
+        ([belt(49, is_exact=False)], [("Similar product: Belt", "49.00")]),
+        ([belt(90), belt(70, "XXX")], [("Belt", "90.00")]),
+    ],
+)
+def test_a_web_price_alone_prices_the_box(
     client: TestClient,
     session: Session,
     item: Item,
     fake: FakeClaude,
     sites: FakeSites,
     monkeypatch: pytest.MonkeyPatch,
+    found: list[claude.WebListing],
+    evidence: list[tuple[str, str]],
 ) -> None:
     monkeypatch.setattr(get_settings(), "soldcomps_api_key", None)
     monkeypatch.setattr(get_settings(), "compsapi_api_key", None)
-    found = claude.WebListing(title="Sony", url="https://shop.com/1", source="Shop", total_price=99)
-    fake.price = claude.PriceDecision(
-        reasoning="One shop.", price=99, confident=True, web_listings=[found]
-    )
+    sites.replies[ZAR_RATE] = [rate(0.05)]
+    fake.found = found
 
     body = research_box(client, session, item)
 
-    assert (body["research_state"], body["market_price"]) == ("low_confidence", "99.00")
-    assert [c["source"] for c in body["price_runs"][0]["comparables"]] == ["Shop"]
-    assert (sites.paths, fake.searches) == ([], [True])
+    assert (body["research_state"], body["market_price"]) == ("low_confidence", "200.00")
+    shown = body["price_runs"][0]["comparables"]
+    assert [(c["title"], c["total_price"]) for c in shown] == evidence
+    assert [c["title"] for c in fake.facts[-1]["for_sale_now"]] == [title for title, _ in evidence]
 
 
-def test_no_price_fails_and_keeps_the_reasoning(
-    client: TestClient, session: Session, item: Item, fake: FakeClaude
+def test_a_similar_product_is_ignored_when_the_exact_one_has_a_price(
+    client: TestClient, session: Session, item: Item, sites: FakeSites, fake: FakeClaude
 ) -> None:
-    fake.price = claude.PriceDecision(
-        reasoning="Nothing similar.", price=None, confident=False, web_listings=[]
-    )
+    sites.replies[RECENT] = [recent(180)]
+    fake.found = [belt(49, is_exact=False)]
+
+    body = research_box(client, session, item)
+
+    assert [c["total_price"] for c in body["price_runs"][0]["comparables"]] == ["180.00"]
+
+
+@pytest.mark.parametrize("replies", [[], [httpx.Response(503), rate(0.05)]])
+def test_a_foreign_price_waits_for_the_exchange_rate(
+    client: TestClient,
+    session: Session,
+    item: Item,
+    sites: FakeSites,
+    fake: FakeClaude,
+    monkeypatch: pytest.MonkeyPatch,
+    replies: list[httpx.Response],
+) -> None:
+    fake.found = [belt(5000, "ZAR")]
+    if not replies:
+        monkeypatch.setattr(market.RATES, "client", fake_client(refuse))
+    sites.replies[ZAR_RATE] = replies
+
+    body = research_box(client, session, item)
+
+    assert (body["research_state"], body["research_error"]) == ("waiting", None)
+    assert body["price_runs"] == []
+
+
+@pytest.mark.parametrize("found", [[], [belt(70, "XXX"), belt(49, is_exact=False)]])
+def test_no_usable_price_fails(
+    client: TestClient,
+    session: Session,
+    item: Item,
+    fake: FakeClaude,
+    found: list[claude.WebListing],
+) -> None:
+    fake.found = found
 
     body = research_box(client, session, item)
 
     assert (body["research_state"], body["research_error"]) == ("failed", NO_PRICE)
-    assert body["price_runs"][0]["reasoning"] == "Nothing similar."
+    assert (fake.searches, fake.decisions) == (1, 0)
 
 
 def test_the_listing_is_kept_when_pricing_fails(
@@ -659,9 +730,7 @@ def test_a_retry_rereads_the_label_and_leaves_the_listed_box_alone(
     client.post("/items/status", json={"ids": [str(item.id)], "status": "listed"})
     before = current(client, session, item)
     fake.label.product = "Sony WH-1000XM5"
-    fake.price = claude.PriceDecision(
-        reasoning="Newer.", price=300, confident=True, web_listings=[]
-    )
+    fake.price = claude.PriceDecision(reasoning="Newer.", price=300, confident=True)
 
     started = client.post(f"/items/{item.id}/retry")
     busy = client.post(f"/items/{item.id}/retry")
@@ -685,9 +754,7 @@ def test_using_a_retry_swaps_the_results_and_can_be_undone(
     sites.replies[RECENT] = [recent(180, 190, 200), recent(180, 190, 200)]
     research_box(client, session, item)
     client.patch(f"/items/{item.id}", json={"final_price": "99.00"})
-    fake.price = claude.PriceDecision(
-        reasoning="Newer.", price=300, confident=True, web_listings=[]
-    )
+    fake.price = claude.PriceDecision(reasoning="Newer.", price=300, confident=True)
     client.post(f"/items/{item.id}/retry")
     before = finished(client, session, item)
 

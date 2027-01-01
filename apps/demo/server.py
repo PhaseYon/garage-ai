@@ -36,7 +36,13 @@ from garage_ebay.routes.access import signed_in_email
 from garage_ebay.schemas import Comparable, Findings
 from garage_ebay.services import exports, research
 from garage_ebay.services.categories import load_categories
-from garage_ebay.services.claude import Label, Listing, PriceDecision, ResearchError
+from garage_ebay.services.claude import (
+    Label,
+    Listing,
+    PriceDecision,
+    ResearchError,
+    WebListing,
+)
 from garage_ebay.services.research import Box, describe
 from garage_ebay.services.shipping import Parcel
 from garage_ebay.services.specifics import CategoryRules
@@ -211,6 +217,12 @@ async def pretend_matching(item: dict[str, str | None], comparables: list[Compar
         entry["result"] = f"Kept {good}, removed {len(comparables) - good} sold for parts"
 
 
+async def pretend_search(*_: object) -> list[WebListing]:
+    async with step("Haiku", "Searching the web for prices") as entry:
+        entry["result"] = "Nothing found"
+    return []
+
+
 async def pretend_price(
     item: dict[str, str | None], comparables: Sequence[Comparable], *_: object, **__: object
 ) -> PriceDecision:
@@ -225,7 +237,6 @@ async def pretend_price(
         reasoning="Sample reasoning. This price is made up. Claude didn't pick it.",
         price=float(price),
         confident=True,
-        web_listings=[],
     )
 
 
@@ -240,6 +251,7 @@ patch.multiple(
     older_sales=pretend_older_sales,
     live_listings=pretend_live_listings,
     mark_bad_matches=pretend_matching,
+    search_prices=pretend_search,
     decide_price=pretend_price,
 ).start()
 

@@ -1,4 +1,4 @@
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from contextlib import suppress
 from typing import Any
 
@@ -7,10 +7,12 @@ from pydantic import ValidationError
 from garage_ebay.config import get_settings
 from garage_ebay.models import Condition
 from garage_ebay.schemas import Comparable
-from garage_ebay.services.sites import Site, SiteUnavailableError
+from garage_ebay.services.claude import WebListing
+from garage_ebay.services.sites import Site, SiteBusyError, SiteUnavailableError
 
 SOLDCOMPS = Site("SoldComps", "https://api.sold-comps.com", per_minute=60)
 COMPSAPI = Site("CompsAPI", "https://api.compsapi.com", per_minute=10)
+RATES = Site("Frankfurter", "https://api.frankfurter.dev", per_minute=60)
 
 RECENT_COUNT = 120
 OLDER_COUNT = 50
@@ -78,6 +80,43 @@ async def live_listings(search: str, condition: Condition) -> tuple[list[Compara
         if row.get("format") != "AUCTION"
     )
     return listings, body.get("total_active") or len(listings)
+
+
+async def web_prices(listings: Sequence[WebListing], *, only_exact: bool) -> list[Comparable]:
+    exact = [listing for listing in listings if listing.is_exact]
+    if exact or only_exact:
+        return await _in_dollars(exact)
+    similar = await _in_dollars(listings)
+    for comparable in similar:
+        comparable.title = f"Similar product: {comparable.title}"
+    return similar
+
+
+async def _in_dollars(listings: Sequence[WebListing]) -> list[Comparable]:
+    rates = {currency: await _dollar_rate(currency) for currency in {x.currency for x in listings}}
+    return to_comparables(
+        {
+            "title": listing.title
+            if listing.currency == "USD"
+            else f"{listing.title} ({listing.currency} {listing.price:,.2f})",
+            "url": listing.url,
+            "source": listing.source,
+            "total_price": listing.price * rates[listing.currency],
+        }
+        for listing in listings
+    )
+
+
+async def _dollar_rate(currency: str) -> float:
+    if currency == "USD":
+        return 1
+    try:
+        response = await RATES.get(f"/v2/rate/{currency}/USD")
+    except SiteUnavailableError as error:
+        raise SiteBusyError(error.until) from error
+    if response.is_server_error:
+        raise SiteBusyError
+    return float(response.json()["rate"]) if response.is_success else 0
 
 
 async def _compsapi(path: str, search: str, condition: Condition, **params: str | int) -> Any:

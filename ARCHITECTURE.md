@@ -8,7 +8,7 @@ phone ──> web app (Vercel) ──/api──> API Lambda (FastAPI) ───�
   │                                  SQS queue ──> pricing Lambda ─────┤
   │                                                     │              │
   └── photos ──> S3 <────────── reads the label ────────┘              │
-                                                        └──> Claude, SoldComps, CompsAPI
+                                                        └──> Claude, SoldComps, CompsAPI, Frankfurter
 ```
 
 The web app passes `/api/*` on to the API. All rules and prices live in the API; the web app only displays them. Photos skip both and go straight to S3.
@@ -113,7 +113,7 @@ The photo of the closed box takes the same route into `photos/`, but nothing is 
 3. **Sales:** SoldComps returns recent sales, and Haiku marks the bad matches by row number.
 4. **Price:** with at least 3 good sales in 60 days, Haiku decides the market price, explains it and says if it's confident.
 5. **More data:** with fewer sales, or if Haiku isn't confident, CompsAPI adds older sales and live listings, and Haiku tries again.
-6. **Web search:** if that isn't enough either, Haiku decides once more and can search the web.
+6. **Web search:** if that isn't enough either, Haiku searches the web and reports every price for this exact product, in the currency on the page. Made-up pages are thrown out. `services/market.py` turns other currencies into dollars with Frankfurter's daily rates, and keeps similar products only when the exact one has no price anywhere. Then Haiku decides once more, and it has to name a price.
 7. **Your price:** `services/pricing.py` takes off the discount and works out the fees.
 
 **Shipping:** while the listing is written, Haiku searches the web for the packed weight and size. It may not answer from memory, and `services/claude.py` throws the answer away unless its page was in the search results. `services/shipping.py` looks up the postage in USPS's own price list, `data/ground-advantage.json`, for zone 6, a rough average distance. When USPS changes its prices, add another entry with its start date. The market price already includes shipping, so the estimate only lowers "You'd make".
@@ -122,7 +122,7 @@ The photo of the closed box takes the same route into `photos/`, but nothing is 
 
 The photo of the closed box is separate: it's for the listing, and Claude never sees it. Only step 1 sees the label, so a note on the box can't affect the price.
 
-The app refreshes every 5 seconds while a box is being priced, and every 30 seconds otherwise. With fewer than 3 good sales, or if Haiku still isn't confident, it's marked low confidence. With no price at all, the research fails.
+The app refreshes every 5 seconds while a box is being priced, and every 30 seconds otherwise. With fewer than 3 good sales, or if Haiku still isn't confident, it's marked low confidence. The research only fails when nobody, anywhere, shows a price for it or a similar product.
 
 **When something goes wrong**
 

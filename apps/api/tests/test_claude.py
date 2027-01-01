@@ -16,9 +16,7 @@ from garage_ebay.services.claude import ResearchError
 from garage_ebay.services.sites import SiteBusyError
 from garage_ebay.tracing import provider
 
-PRICE = json.dumps(
-    {"reasoning": "Recent sales.", "price": 189.5, "confident": True, "web_listings": []}
-)
+PRICE = json.dumps({"reasoning": "Recent sales.", "price": 189.5, "confident": True})
 Reply = Callable[..., list[dict[str, Any]]]
 
 
@@ -94,17 +92,22 @@ def test_live_listings_are_left_out_when_nobody_checked(anthropic_reply: Reply) 
 
     facts = json.loads(requests[0]["messages"][0]["content"])
     assert facts.keys() == {"today", "item", "sales"}
-    assert facts["sales"][0].keys() == {"title", "total_price", "sold_on"}
+    assert facts["sales"][0].keys() == {"title", "source", "total_price", "sold_on"}
 
 
-@pytest.mark.parametrize("search_web", [True, False])
-def test_haiku_can_search_only_when_told(anthropic_reply: Reply, search_web: bool) -> None:
+def test_haiku_cant_search_while_deciding(anthropic_reply: Reply) -> None:
     requests = anthropic_reply(PRICE)
 
-    asyncio.run(claude.decide_price({}, [sale("180")], None, search_web=search_web))
+    decide(sale("180"))
 
-    tools = requests[0].get("tools", [])
-    assert [tool["max_uses"] for tool in tools] == ([3] if search_web else [])
+    assert "tools" not in requests[0]
+
+
+def test_a_price_of_zero_is_an_error(anthropic_reply: Reply) -> None:
+    anthropic_reply(json.dumps({"reasoning": "No idea.", "price": 0, "confident": False}))
+
+    with pytest.raises(ResearchError):
+        decide(sale("180"))
 
 
 def test_a_trace_records_the_answer_and_its_cost(anthropic_reply: Reply) -> None:
@@ -142,12 +145,7 @@ def test_haiku_writes_the_listing_from_text(anthropic_reply: Reply) -> None:
     assert json.loads(request["messages"][0]["content"]) == {"condition": "new"}
 
 
-@pytest.mark.parametrize("url", ["https://parts.com/1", "https://made-up.com", None])
-def test_a_weight_only_counts_if_its_page_was_really_found(
-    anthropic_reply: Reply, url: str | None
-) -> None:
-    size = {"weight": 3, "weight_unit": "lb", "sides": [], "side_unit": "in"}
-    answer = json.dumps({**size, "is_packed": True, "is_exact": True, "url": url})
+def searched(answer: dict[str, Any]) -> list[str | dict[str, Any]]:
     page = {
         "type": "web_search_result",
         "url": "https://parts.com/1",
@@ -155,16 +153,36 @@ def test_a_weight_only_counts_if_its_page_was_really_found(
         "encrypted_content": "x",
         "page_age": None,
     }
-    requests = anthropic_reply(
+    return [
         {"type": "server_tool_use", "id": "srv_1", "name": "web_search", "input": {"query": "a"}},
         {"type": "web_search_tool_result", "tool_use_id": "srv_1", "content": [page]},
-        answer,
-    )
+        json.dumps(answer),
+    ]
+
+
+@pytest.mark.parametrize("url", ["https://parts.com/1", "https://made-up.com", None])
+def test_a_weight_only_counts_if_its_page_was_really_found(
+    anthropic_reply: Reply, url: str | None
+) -> None:
+    size = {"weight": 3, "weight_unit": "lb", "sides": [], "side_unit": "in"}
+    answer = {**size, "is_packed": True, "is_exact": True, "url": url}
+    requests = anthropic_reply(*searched(answer))
 
     parcel = asyncio.run(claude.measure_box({"product_name": "Belt"}))
 
     assert requests[0]["tools"] == [claude.WEB_SEARCH]
-    assert (parcel is not None) == (url == page["url"])
+    assert (parcel is not None) == (url == "https://parts.com/1")
+
+
+def test_web_prices_only_count_if_their_page_was_really_found(anthropic_reply: Reply) -> None:
+    belt = {"title": "Belt", "source": "Shop", "price": 90, "currency": "EUR", "is_exact": True}
+    urls = ["https://parts.com/1", "https://made-up.com"]
+    requests = anthropic_reply(*searched({"listings": [{**belt, "url": url} for url in urls]}))
+
+    found = asyncio.run(claude.search_prices({"product": "Belt"}, [], 0))
+
+    assert requests[0]["tools"] == [claude.WEB_SEARCH]
+    assert [listing.url for listing in found] == ["https://parts.com/1"]
 
 
 def test_haiku_reads_every_label_photo_at_once(anthropic_reply: Reply) -> None:
