@@ -1,12 +1,13 @@
 "use client";
 
+import { useNow } from "@/lib/hooks";
 import { saveItem } from "@/lib/moves";
 import type { Item } from "@/lib/types";
 import { cardClass, SaveField } from "./ui";
 
 const plainAmount = (amount: string | null) => amount?.replace(/\.00$/, "") ?? "";
 
-const localDay = (time: string) => {
+const localDay = (time: string | number) => {
   const day = new Date(time);
   return new Date(day.getTime() - day.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 };
@@ -40,6 +41,7 @@ export const ShippingCost = ({ item, labelClass }: AmountProps) => (
 );
 
 export function SaleDetails({ item, canEdit }: { item: Item; canEdit: boolean }) {
+  const today = localDay(useNow());
   return (
     <section id="sale" className={`${cardClass} grid scroll-mt-4 gap-5`}>
       <h2>The sale</h2>
@@ -50,6 +52,7 @@ export function SaleDetails({ item, canEdit }: { item: Item; canEdit: boolean })
           <SaveField
             label="Sold on"
             type="date"
+            max={today}
             value={localDay(item.sold_at)}
             onSave={async (day) => {
               if (day) await saveItem(item.id, { sold_at: new Date(`${day}T12:00`).toISOString() });

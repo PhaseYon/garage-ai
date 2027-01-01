@@ -27,7 +27,6 @@ Globals:
         WEB_URL: !Ref WEBURL
         OWNER_EMAIL: !Ref OWNEREMAIL
         CLERK_ISSUER: !Ref CLERKISSUER
-        CLERK_SECRET_KEY: !Ref CLERKSECRETKEY
         DATABASE_URL: !Ref DATABASEURL
         ANTHROPIC_API_KEY: !Ref ANTHROPICAPIKEY
         SOLDCOMPS_API_KEY: !Ref SOLDCOMPSAPIKEY
@@ -44,6 +43,9 @@ Resources:
       ImageUri: !Ref ImageUri
       ImageConfig:
         Command: [garage_ebay.lambdas.api.handler]
+      Environment:
+        Variables:
+          CLERK_SECRET_KEY: !Ref CLERKSECRETKEY
       Timeout: 30
       FunctionUrlConfig:
         AuthType: NONE

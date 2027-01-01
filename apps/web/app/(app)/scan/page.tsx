@@ -11,8 +11,8 @@ import { useMe } from "@/lib/me";
 
 const MAX_LABELS = 5;
 
-function Steps({ shelf }: { shelf?: string }) {
-  const last = useBoxes().at(-1);
+function Steps({ garage, shelf }: { garage: string; shelf?: string }) {
+  const last = useBoxes().findLast((saved) => saved.garage === garage);
   const [labels, setLabels] = useState<File[]>([]);
   const [box, setBox] = useState<string>();
   const [phoneCamera, setPhoneCamera] = useState(false);
@@ -23,7 +23,7 @@ function Steps({ shelf }: { shelf?: string }) {
   };
 
   const start = (finished: File[]) => {
-    setBox(startBox({ labels: finished, shelf }));
+    setBox(startBox({ garage, labels: finished, shelf }));
     setLabels([]);
   };
 
@@ -81,7 +81,7 @@ function Steps({ shelf }: { shelf?: string }) {
         <div className="px-4 pb-3 md:px-3">
           <NameForm
             button="Next"
-            onSubmit={(product_name) => setBox(startBox({ product_name, shelf }))}
+            onSubmit={(product_name) => setBox(startBox({ garage, product_name, shelf }))}
           />
         </div>
       </Popup>
@@ -93,7 +93,7 @@ export default function ScanPage() {
   const { garage, canEdit } = useMe();
   const [shelf, setShelf] = useShelf(garage);
 
-  if (!canEdit) {
+  if (!garage || !canEdit) {
     return (
       <Message title="You can’t add boxes here">
         <p className="text-soft">Ask the owner of {garage?.name} to let you make changes.</p>
@@ -106,7 +106,7 @@ export default function ScanPage() {
         <ShelfPicker shelf={shelf} onPick={setShelf} />
         <ScannedToday />
       </div>
-      <Steps shelf={shelf || undefined} />
+      <Steps garage={garage.id} shelf={shelf || undefined} />
     </div>
   );
 }

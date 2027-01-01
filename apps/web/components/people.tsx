@@ -64,7 +64,11 @@ export function People() {
 
   const sendInvite = (form: HTMLFormElement) =>
     run(async () => {
-      await save(String(new FormData(form).get("email")).trim(), newRole, true);
+      const email = String(new FormData(form).get("email")).trim().toLowerCase();
+      if (people?.some((person) => person.email === email)) {
+        throw new Error(`${email} is already in this garage. Change what they can do above.`);
+      }
+      await save(email, newRole, true);
       form.reset();
     });
 

@@ -1,7 +1,17 @@
 "use client";
 
-import { type ComponentProps, type ReactNode, type Ref, useId, useState } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  type Ref,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { useAction } from "@/lib/hooks";
+import { attempt } from "@/lib/toasts";
 import { Icon, type IconName } from "./icon";
 
 const DOT =
@@ -127,6 +137,9 @@ export function Page({
   );
 }
 
+const whenStill = (element: Element) =>
+  Promise.allSettled(element.getAnimations().map(({ finished }) => finished));
+
 export function Popup({
   label,
   title,
@@ -168,9 +181,12 @@ export function Popup({
         aria-label={title ?? label}
         className={`sheet ${panelClass}`}
         style={{ positionAnchor: anchor }}
-        onBeforeToggle={(event) => setIsOpen(event.newState === "open")}
-        onToggle={({ newState, currentTarget }) => {
-          if (startsTyping && newState === "open") currentTarget.querySelector("input")?.focus();
+        onBeforeToggle={({ newState }) => newState === "open" && setIsOpen(true)}
+        onToggle={async ({ newState, currentTarget: panel }) => {
+          if (startsTyping && newState === "open") panel.querySelector("input")?.focus();
+          if (newState === "open") return;
+          await whenStill(panel);
+          setIsOpen(panel.matches(":popover-open"));
         }}
         onClick={closesOnPress ? (event) => event.currentTarget.hidePopover() : undefined}
       >
@@ -263,16 +279,26 @@ export function SaveField({
   const [draft, setDraft] = useState<string>();
   const [wasSaved, setWasSaved] = useState(false);
   const { busy, error, run } = useAction();
+  const sending = useRef<Promise<unknown>>(undefined);
+  const next = draft?.trim() ?? value;
 
+  const send = () =>
+    (sending.current ??= onSave(next || null).finally(() => {
+      sending.current = undefined;
+    }));
   const save = () => {
-    const next = draft?.trim();
-    if (next === undefined || next === value) return setDraft(undefined);
+    if (next === value) return setDraft(undefined);
     void run(async () => {
-      await onSave(next || null);
+      await send();
       setDraft(undefined);
       setWasSaved(true);
     });
   };
+
+  const leave = useEffectEvent(() => {
+    if (next !== value) void attempt(send);
+  });
+  useEffect(() => () => leave(), []);
 
   return (
     <Field

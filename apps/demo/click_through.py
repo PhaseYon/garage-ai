@@ -272,7 +272,8 @@ def check_home(app: Frame) -> None:
             expect(rows(app).first).to_contain_text(found)
         search.fill("nothing like this")
         see(app, re.compile("Nothing matches"))
-        search.fill("")
+        press(app, "Clear the search")
+        expect(rows(app)).to_have_count(6)
     with step(app, "a stage survives opening a box and going back"):
         show_stage(app, "Needs details")
         expect(rows(app).filter(has_text="LEGO")).to_have_count(0)
@@ -281,6 +282,12 @@ def check_home(app: Frame) -> None:
         see(app, f"of {count}")
         link(app, "Back").click()
         expect(rows(app)).to_have_count(count)
+    with step(app, "what you type on a box is saved, even if you go back right away"):
+        show_stage(app, "All")
+        link(row(app, "Obscure"), "Obscure").click()
+        app.get_by_label("Shelf", exact=True).fill("B7")
+        app.evaluate("history.back()")
+        see(row(app, "Obscure"), "Shelf B7")
 
 
 def check_editing(app: Frame) -> None:
@@ -496,6 +503,29 @@ def check_other_people(app: Frame) -> None:
         press(app, "Switch garage")
         press(app, "Your garage")
         expect(rows(app)).to_have_count(40)
+    with step(app, "a box that couldn't be sent still goes to the garage it was scanned in"):
+        log_in_as(app, "mia")
+        app.page.route("**/api/items/scan", lambda route: route.abort())
+        go(app, "Scan")
+        press(app, "Type the name instead")
+        app.get_by_label("Product name").fill("Vintage Radio")
+        press(app.locator("[popover]:popover-open"), "Next")
+        see(app, "1 box not sent yet.")
+        go(app, "Home")
+        press(app, "Switch garage")
+        press(app, "Your garage")
+        expect(rows(app)).to_have_count(40)
+        see(app, "1 box not sent yet.")
+        app.page.unroute("**/api/items/scan")
+        press(app, "Try again")
+        expect(button(app, "Try again")).to_be_hidden()
+        expect(row(app, "Vintage Radio")).to_have_count(0)
+        press(app, "Switch garage")
+        press(app, "Mia's garage")
+        expect(rows(app)).to_have_count(4)
+        see(rows(app).first, "Vintage Radio")
+        press(app, "Switch garage")
+        press(app, "Your garage")
     with step(app, "someone who can change boxes still can't export them"):
         show_stage(app, "Ready")
         expect(rows(app)).to_have_count(5)
@@ -540,6 +570,14 @@ def check_computer(app: Frame) -> None:
         question = app.get_by_role("dialog").bounding_box()
         assert question and abs(question["y"] + question["height"] / 2 - 450) < 20, question
         page.keyboard.press("Escape")
+    with step(app, "computer: a search keeps the box you ticked, and the rest keep their buttons"):
+        app.get_by_label("Select box 53").check()
+        app.get_by_label("Search boxes").fill("keyboard")
+        expect(button(rows(app).first, re.compile("^More for"))).to_be_visible()
+        expect(app.get_by_role("toolbar")).to_have_count(0)
+        press(app, "Clear the search")
+        see(app.get_by_role("toolbar"), "1 selected")
+        press(app, "Stop selecting")
     with step(app, "computer: / searches, and the arrow keys go from box to box"):
         page.keyboard.press("/")
         page.keyboard.type("toner")

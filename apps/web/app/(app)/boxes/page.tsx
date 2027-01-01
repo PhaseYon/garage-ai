@@ -51,7 +51,7 @@ function useSearchKey() {
 function Boxes({ items, now, canEdit }: { items: Item[]; now: number; canEdit: boolean }) {
   const params = useSearchParams();
   const [search, setSearch] = useState(params.get("q") ?? "");
-  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [picks, setPicks] = useState<ReadonlySet<string>>(new Set());
   const [isPicking, setIsPicking] = useState(false);
   const searchInput = useSearchKey();
   const isPhone = useIsPhone();
@@ -70,26 +70,27 @@ function Boxes({ items, now, canEdit }: { items: Item[]; now: number; canEdit: b
     }
     window.history.replaceState(null, "", `/boxes?${next}`);
   };
+  const clearSearch = () => {
+    setSearch("");
+    go({ q: null });
+  };
 
   const text = search.trim();
   const found = text ? items.filter((item) => matchesSearch(item, text)) : items;
   const sorted = found.filter(tab.matches).sort(SORTS[sort].compare);
   const numbered = sorted.find((item) => hasNumber(item, text));
   const shown = numbered ? [numbered, ...sorted.filter((item) => item !== numbered)] : sorted;
+  const all = new Set(shown.map(({ id }) => id));
+  const picked = all.intersection(picks);
   const pickedItems = shown.filter(({ id }) => picked.has(id));
-  const isAllPicked = shown.length > 0 && pickedItems.length === shown.length;
+  const isAllPicked = picked.size === all.size;
 
   const stopPicking = () => {
-    setPicked(new Set());
+    setPicks(new Set());
     setIsPicking(false);
   };
-  const toggle = (id: string) => {
-    const next = new Set(picked);
-    if (!next.delete(id)) next.add(id);
-    setPicked(next);
-  };
-  const toggleAll = () =>
-    setPicked(new Set(isAllPicked ? [] : shown.map(({ id }) => id)));
+  const toggle = (id: string) => setPicks(picks.symmetricDifference(new Set([id])));
+  const toggleAll = () => setPicks(isAllPicked ? picks.difference(all) : picks.union(all));
 
   return (
     <section id="boxes" aria-label="Boxes" className="grid scroll-mt-4 grid-cols-1 gap-3">
@@ -106,28 +107,41 @@ function Boxes({ items, now, canEdit }: { items: Item[]; now: number; canEdit: b
         )}
       </div>
       <div className="flex items-center justify-between gap-3">
-        <label className="flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-full bg-fill px-4 focus-within:outline-3 focus-within:outline-ink md:max-w-sm">
-          <Icon name="search" className="size-5 text-soft" />
-          <input
-            ref={searchInput}
-            type="search"
-            aria-label="Search boxes"
-            placeholder="Search"
-            className="min-w-0 flex-1 bg-transparent outline-none! placeholder:text-soft [&::-webkit-search-cancel-button]:appearance-none"
-            value={search}
-            onFocus={({ target }) => isPhone && makeRoomForKeyboard(target.closest("section"))}
-            onChange={({ target }) => {
-              setSearch(target.value);
-              go({ q: target.value.trim() });
-            }}
-            onKeyDown={({ key, currentTarget }) => {
-              if (key === "Enter") currentTarget.blur();
-              if (key !== "Escape") return;
-              setSearch("");
-              go({ q: null });
-            }}
-          />
-        </label>
+        <div className="flex min-w-0 flex-1 items-center rounded-full bg-fill pr-1 has-[input:focus]:outline-3 has-[input:focus]:outline-ink md:max-w-sm">
+          <label className="flex min-h-12 min-w-0 flex-1 items-center gap-3 pl-4">
+            <Icon name="search" className="size-5 text-soft" />
+            <input
+              ref={searchInput}
+              type="search"
+              aria-label="Search boxes"
+              placeholder="Search"
+              className="min-w-0 flex-1 bg-transparent outline-none! placeholder:text-soft [&::-webkit-search-cancel-button]:appearance-none"
+              value={search}
+              onFocus={({ target }) => isPhone && makeRoomForKeyboard(target.closest("section"))}
+              onChange={({ target }) => {
+                setSearch(target.value);
+                go({ q: target.value.trim() });
+              }}
+              onKeyDown={({ key, currentTarget }) => {
+                if (key === "Enter") currentTarget.blur();
+                if (key === "Escape") clearSearch();
+              }}
+            />
+          </label>
+          {search && (
+            <Button
+              variant="icon"
+              aria-label="Clear the search"
+              className="size-10! text-soft hover:text-ink"
+              onClick={() => {
+                clearSearch();
+                if (!isPhone) searchInput.current?.focus();
+              }}
+            >
+              <Icon name="close" className="size-5" />
+            </Button>
+          )}
+        </div>
         <PillSelect
           aria-label="Sort by"
           value={sort}
@@ -155,7 +169,7 @@ function Boxes({ items, now, canEdit }: { items: Item[]; now: number; canEdit: b
               className={tabClass}
               onClick={() => {
                 go({ show: key === "all" ? null : key, sort: null });
-                setPicked(new Set());
+                setPicks(new Set());
               }}
             >
               {label} <span className="tabular-nums">{count}</span>

@@ -44,7 +44,7 @@ export const itemName = (item: Item) => item.title ?? item.product_name ?? "New 
 export const boxNames = (items: Item[]) =>
   items.length === 1 && items[0] ? `Box ${items[0].number}` : `${items.length} boxes`;
 
-export const stagesDone = ({ status }: Item) => STAGES_DONE[status];
+export const stagesDone = ({ status }: Pick<Item, "status">) => STAGES_DONE[status];
 
 export const isEditable = ({ status }: Item) => EDITABLE.includes(status);
 
@@ -137,7 +137,7 @@ export function statusText(item: Item, now: number): string {
   }
   if (status === "ready" && item.research_state === "low_confidence") return "Ready. Check the price";
   if (status === "exported" && item.export?.starts_at) {
-    return liveText(item.export.starts_at, now, "Should be live since");
+    return liveText(item.export.starts_at, now, "Should have gone live");
   }
   if (status === "listed" && listed_at) return liveText(listed_at, now, "Listed");
   if (status === "sold" && sold_at) return shipByText(item, now);

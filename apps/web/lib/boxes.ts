@@ -1,12 +1,14 @@
 import { api, errorMessage, upload, uploadPhoto } from "./api";
-import { reload } from "./cache";
+import { read, reload } from "./cache";
 import { openStore, settled } from "./database";
-import { GARAGE_HEADER, savedGarage } from "./garage";
+import { GARAGE_HEADER } from "./garage";
+import { ME } from "./me";
 import { ITEMS } from "./moves";
 import { createStore, useStore } from "./store";
-import type { FullItem } from "./types";
+import type { FullItem, Me } from "./types";
 
 interface NewBox {
+  garage: string;
   labels?: Blob[];
   product_name?: string;
   shelf?: string;
@@ -14,7 +16,6 @@ interface NewBox {
 
 export interface SavedBox extends NewBox {
   id: string;
-  garage: string | null;
   photo?: Blob;
   number?: number;
   state: "saving" | "saved" | "failed";
@@ -56,8 +57,8 @@ const forget = (id: string) => boxes.set(boxes.get().filter((box) => box.id !== 
 async function sendBox(id: string): Promise<void> {
   try {
     for (let box = find(id); box && isUnsent(box); box = find(id)) {
-      const headers = box.garage ? { [GARAGE_HEADER]: box.garage } : undefined;
-      const { labels = [], product_name, shelf, photo } = box;
+      const { garage, labels = [], product_name, shelf, photo } = box;
+      const headers = { [GARAGE_HEADER]: garage };
       if (box.number === undefined) {
         const uploaded = await Promise.all(labels.map((label) => upload(label, headers)));
         const scan = { id, labels: uploaded, product_name, shelf };
@@ -94,7 +95,7 @@ async function sendBoxes(): Promise<void> {
 
 export function startBox(box: NewBox): string {
   const id = newId();
-  boxes.set([...boxes.get(), { ...box, id, garage: savedGarage(), state: "saving" }]);
+  boxes.set([...boxes.get(), { ...box, id, state: "saving" }]);
   update(id, {});
   void sendBoxes();
   return id;
@@ -119,8 +120,9 @@ export async function discardBox(id: string): Promise<void> {
 }
 
 export async function restoreBoxes(): Promise<void> {
+  const mine = read<Me>(ME)?.garages.map(({ garage }) => garage.id) ?? [];
   const stored = await settled((await openStore("boxes")).getAll() as IDBRequest<SavedBox[]>);
-  const lost = stored.filter(({ id }) => !find(id));
+  const lost = stored.filter(({ id, garage }) => mine.includes(garage) && !find(id));
   boxes.set([
     ...lost.map((box): SavedBox => ({ ...box, state: "saving", isRestored: true })),
     ...boxes.get(),

@@ -1,5 +1,5 @@
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Self
 
@@ -19,6 +19,15 @@ from garage_ebay.services.photos import MAX_LABELS, photo_link
 from garage_ebay.services.pricing import asking_price, payout, to_cents
 from garage_ebay.services.specifics import DETAIL_LIMIT
 
+EARLIEST = datetime(2000, 1, 1, tzinfo=UTC)
+
+
+def check_moment(moment: datetime) -> datetime:
+    if not EARLIEST <= moment <= datetime.now(UTC) + timedelta(days=1):
+        raise ValueError("This day can't be right.")
+    return moment
+
+
 Money = Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=2)]
 Email = Annotated[str, Field(pattern=r"^\S+@\S+\.\S+$", max_length=320), AfterValidator(str.lower)]
 ProductName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
@@ -28,7 +37,11 @@ Shelf = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, ma
 GarageName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
 Town = Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)]
 Boxes = Annotated[list[uuid.UUID], Field(min_length=1, max_length=2_000)]
-Moment = Annotated[AwareDatetime, Field(default_factory=lambda: datetime.now(UTC))]
+Moment = Annotated[
+    AwareDatetime,
+    Field(default_factory=lambda: datetime.now(UTC)),
+    AfterValidator(check_moment),
+]
 
 
 class FromRow(BaseModel):

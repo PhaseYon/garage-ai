@@ -34,7 +34,9 @@ export const feeCents = (item: Item) =>
 
 export function addUp(sold: Item[]) {
   const waits = sold
-    .flatMap(({ listed_at, sold_at }) => (listed_at && sold_at ? daysBetween(listed_at, sold_at) : []))
+    .flatMap(({ listed_at, sold_at }) =>
+      listed_at && sold_at ? Math.max(daysBetween(listed_at, sold_at), 0) : [],
+    )
     .sort((a, b) => a - b);
   return {
     sold: sum(sold.map(soldFor)),

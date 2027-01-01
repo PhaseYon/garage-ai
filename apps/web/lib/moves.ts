@@ -2,7 +2,7 @@ import { api } from "./api";
 import { change, read, reload, write } from "./cache";
 import { prepareFolder, saveExport } from "./exports";
 import { money } from "./format";
-import { boxNames, boxPage } from "./items";
+import { boxNames, boxPage, stagesDone } from "./items";
 import { needsTown, saveGarage } from "./me";
 import { madeCents } from "./money";
 import { ask, askFor } from "./questions";
@@ -64,12 +64,14 @@ async function send(items: Item[], guess: Partial<Item>, action: string, body: o
 
 const move = (items: Item[], status: Status) => send(items, { status }, "status", { status });
 
-async function moveBack(items: Item[]): Promise<void> {
+async function moveBack(items: Item[], from: Status): Promise<void> {
   const groups = Map.groupBy(items, ({ status }) => status);
   await Promise.all([...groups].map(([status, group]) => move(group, status)));
-  const dated = items.filter(({ listed_at }) => listed_at);
+  const lostDates = items.filter(
+    (item) => item.listed_at && stagesDone(item) > stagesDone({ status: from }),
+  );
   await Promise.all(
-    dated.map(({ id, listed_at, sold_at, shipped_at, sold_price, shipping_cost }) =>
+    lostDates.map(({ id, listed_at, sold_at, shipped_at, sold_price, shipping_cost }) =>
       saveItem(id, {
         listed_at,
         ...(sold_at && { sold_at, sold_price, shipping_cost }),
@@ -93,7 +95,7 @@ export async function moveItems(items: Item[], status: Status): Promise<void> {
       status === "sold"
         ? `${boxNames(items)} sold. +${money(madeCents(items) / 100)}`
         : `${boxNames(items)} ${DONE[status]}`,
-    undo: () => moveBack(items),
+    undo: () => moveBack(items, status),
     link: only && items.length === 1 ? saleLink(only, status) : undefined,
   });
 }

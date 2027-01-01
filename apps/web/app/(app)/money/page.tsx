@@ -106,7 +106,9 @@ function Sales({ items, now }: { items: Item[]; now: number }) {
               <Stat name="Shipping">{money(total.shipping / 100)}</Stat>
               <Stat name="Made per box">{money(Math.round(total.made / inside.length) / 100)}</Stat>
               {total.typicalWait !== undefined && (
-                <Stat name="Usually sells in">{plural(total.typicalWait, "day")}</Stat>
+                <Stat name="Usually sells">
+                  {total.typicalWait ? `in ${plural(total.typicalWait, "day")}` : "the same day"}
+                </Stat>
               )}
             </dl>
             <Columns

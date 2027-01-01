@@ -223,19 +223,21 @@ def test_moving_several_boxes_is_all_or_nothing(
 def test_what_a_box_really_sold_for(client: TestClient, session: Session, garage: Garage) -> None:
     item = ready_item(session, garage)
     url = f"/items/{item.id}"
-    sale = {"sold_price": "40.00", "shipping_cost": "8.25", "sold_at": "2027-01-02T17:00:00Z"}
+    sale = {"sold_price": "40.00", "shipping_cost": "8.25", "sold_at": "2026-12-20T17:00:00Z"}
 
     assert client.patch(url, json=sale).status_code == 409
     move(client, "sold", item)
-    assert client.patch(url, json={"shipped_at": "2027-01-02T17:00:00Z"}).status_code == 409
+    assert client.patch(url, json={"shipped_at": "2026-12-20T17:00:00Z"}).status_code == 409
     assert client.get(url).json()["payout"] == "42.05"
     sold = client.patch(url, json=sale).json()
 
     assert (sold["price"], sold["payout"], sold["sold_at"]) == (
         "49.60",
         "25.58",
-        "2027-01-02T17:00:00Z",
+        "2026-12-20T17:00:00Z",
     )
+    for wrong in ("0020-12-20T17:00:00Z", "2062-12-20T17:00:00Z"):
+        assert client.patch(url, json={"sold_at": wrong}).status_code == 422
 
 
 def test_an_archived_box_comes_back_where_it_was(

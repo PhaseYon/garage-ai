@@ -4,6 +4,7 @@ import { useState } from "react";
 import { money, plural, showDay } from "@/lib/format";
 import type { Bar, Period } from "@/lib/money";
 
+const MOST_LABELS = 12;
 const MONTH = new Intl.DateTimeFormat("en-US", { month: "short" });
 const MONTH_YEAR = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" });
 
@@ -24,10 +25,12 @@ export function Columns({
   const [active, setActive] = useState<number>();
   const highest = Math.max(...bars.map(({ cents }) => cents), 1);
   const shown = active === undefined ? undefined : bars[active];
-  const startsMonth = (index: number) =>
-    period === "month" ||
-    !bars[index - 1] ||
-    MONTH.format(bars[index]?.start) !== MONTH.format(bars[index - 1]?.start);
+  const labelEvery = Math.ceil(bars.length / MOST_LABELS);
+  const month = (index: number) => MONTH.format(bars[index]?.start);
+  const hasLabel = (index: number) =>
+    period === "month"
+      ? index % labelEvery === 0
+      : index === 0 || month(index) !== month(index - 1);
 
   const step = (by: number) =>
     setActive((current) => Math.min(Math.max((current ?? bars.length) + by, 0), bars.length - 1));
@@ -74,7 +77,7 @@ export function Columns({
       <div aria-hidden="true" className="flex text-sm/5 text-soft">
         {bars.map(({ start }, index) => (
           <span key={start} className="flex w-0 min-w-0 flex-1 justify-center whitespace-nowrap">
-            {startsMonth(index) && MONTH.format(start)}
+            {hasLabel(index) && month(index)}
           </span>
         ))}
       </div>
