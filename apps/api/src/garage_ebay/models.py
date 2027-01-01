@@ -83,6 +83,7 @@ class Garage(Base):
     discount_percent: Mapped[int] = mapped_column(default=20)
     monthly_goal: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     last_number: Mapped[int] = mapped_column(default=0)
+    last_batch: Mapped[int] = mapped_column(default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -168,9 +169,11 @@ class PriceRun(Base):
 
 class Export(Base):
     __tablename__ = "exports"
+    __table_args__ = (UniqueConstraint("garage_id", "batch"),)
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
     garage_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("garages.id"), index=True)
+    batch: Mapped[int]
     item_count: Mapped[int]
     content: Mapped[str] = mapped_column(Text)
     starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

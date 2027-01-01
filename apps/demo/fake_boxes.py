@@ -211,11 +211,12 @@ def make_item(
 
 
 def save_exports(session: Session, garage: Garage, items: dict[Item, float]) -> None:
-    for days in sorted(set(items.values()), reverse=True):
+    for batch, days in enumerate(sorted(set(items.values()), reverse=True), 1):
         created = datetime.now(UTC) - timedelta(days=days)
         inside = [item for item, exported in items.items() if exported == days]
         export = Export(
             garage_id=garage.id,
+            batch=batch,
             item_count=len(inside),
             content=build_listings(inside, created + GO_LIVE_AFTER),
             created_at=created,
@@ -224,6 +225,7 @@ def save_exports(session: Session, garage: Garage, items: dict[Item, float]) -> 
         for item in inside:
             item.export = export
         session.add(export)
+        garage.last_batch = batch
 
 
 def add_boxes(

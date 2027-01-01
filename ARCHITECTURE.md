@@ -144,7 +144,7 @@ Clerk checks the password and signs a token. The API checks that token on every 
 | Can change (`editor`) | Also scan, edit, archive, delete, and mark boxes listed, sold and shipped |
 | Owner (`admin`) | Also export, change the garage's settings, and invite people |
 
-- **Each garage has its own** boxes, box numbers, exports, people, town, discount and goal.
+- **Each garage has its own** boxes, box numbers, batch numbers, exports, people, town, discount and goal.
 - **The web app says which garage is open** in an `X-Garage` header. The API refuses it with 403 if you're not in that garage. Without the header, it opens the first one you own.
 - **Another garage's box gives a 404,** the same as one that doesn't exist.
 - **A garage always has an owner.** The last one can't leave or be given less access.
@@ -168,6 +168,7 @@ Clerk checks the password and signs a token. The API checks that token on every 
 - **Photos go straight to S3** because a Lambda's own disk and memory are wiped, and a request to one can only be 6 MB.
 - **Labels are private and deleted after 30 days.** Only `photos/` is public, because eBay has to load those.
 - **Exports are stored as sent,** so downloading one again always gives the same file.
+- **Every export is a batch with its own number.** An undone export's number is never used again, so no two files share one.
 - **The box number is the SKU.** Box 12 is `GE-12` on eBay, so an order tells you which box to grab.
 - **An export locks the price.** `exported_price` is what the file said, so changing the discount later never changes a listed box.
 - **Exports name their boxes.** The web app sends the ids it shows, so a box that became ready a second ago never slips into the file.

@@ -2,7 +2,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 
 from sqlalchemy import delete, func, select, update
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import InstrumentedAttribute, Session, joinedload
 
 from garage_ebay.config import get_settings
 from garage_ebay.models import Garage, Member, Role
@@ -18,13 +18,18 @@ def app_owner() -> str:
     return LOCAL_EMAIL if settings.auth == "local" else (settings.owner_email or "").lower()
 
 
-def next_number(session: Session, garage: Garage) -> int:
+def count_up(session: Session, garage: Garage, last: InstrumentedAttribute[int]) -> int:
     return session.execute(
-        update(Garage)
-        .where(Garage.id == garage.id)
-        .values(last_number=Garage.last_number + 1)
-        .returning(Garage.last_number)
+        update(Garage).where(Garage.id == garage.id).values({last: last + 1}).returning(last)
     ).scalar_one()
+
+
+def next_number(session: Session, garage: Garage) -> int:
+    return count_up(session, garage, Garage.last_number)
+
+
+def next_batch(session: Session, garage: Garage) -> int:
+    return count_up(session, garage, Garage.last_batch)
 
 
 def find_memberships(session: Session, email: str) -> Sequence[Member]:

@@ -90,6 +90,7 @@ export interface CategoryDetails {
 
 export interface Export {
   id: string;
+  batch: number;
   item_count: number;
   starts_at: string | null;
   created_at: string;

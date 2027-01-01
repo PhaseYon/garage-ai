@@ -196,6 +196,7 @@ class ExportTimes(FromRow):
 
 
 class ExportRead(ExportTimes):
+    batch: int
     item_count: int
 
 

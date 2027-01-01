@@ -121,10 +121,11 @@ function BatchCard({ batch: { file, boxes } }: { batch: Batch }) {
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 md:grid-cols-[minmax(0,1fr)_auto_3rem]">
         <div>
           <h3>
-            {showMoment(file.created_at)}, {plural(file.item_count, "box")}
+            Batch {file.batch}, {plural(file.item_count, "box")}
           </h3>
           <p className="text-soft">
             {[
+              `Exported ${showMoment(file.created_at)}`,
               file.starts_at && `${isLive ? "Went" : "Goes"} live ${fromNow(file.starts_at, now)}`,
               listed([...countStages(boxes), ...(gone > 0 ? [`${gone} moved or deleted`] : [])]),
             ]

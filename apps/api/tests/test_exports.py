@@ -122,7 +122,9 @@ def test_an_export_can_be_undone_until_a_box_moves_on(client: TestClient, add: A
     client.patch("/garage", json={"discount_percent": 50})
     assert client.get(f"/items/{items[0].id}").json()["price"] == "31.00"
 
-    second = export(client, *items).json()["id"]
+    again = export(client, *items).json()
+    second = again["id"]
+    assert again["batch"] == 2
     client.post("/items/status", json={"ids": [str(items[1].id)], "status": "listed"})
     assert client.delete(f"/exports/{second}").status_code == 409
 

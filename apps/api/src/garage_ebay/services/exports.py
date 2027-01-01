@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, defer
 
 from garage_ebay.config import get_settings
 from garage_ebay.models import Condition, Export, Garage, Item, ItemStatus
+from garage_ebay.services.garages import next_batch
 from garage_ebay.services.items import DRAFT_STATUSES, ItemRuleError, check_complete
 from garage_ebay.services.photos import photo_link
 from garage_ebay.services.pricing import asking_price
@@ -123,7 +124,11 @@ def create_export(session: Session, garage: Garage, items: Sequence[Item]) -> Ex
     starts_at = datetime.now(UTC) + GO_LIVE_AFTER if goes_live() else None
     content = build_listings(items, starts_at) if starts_at else build_drafts(items)
     export = Export(
-        garage_id=garage.id, item_count=len(items), content=content, starts_at=starts_at
+        garage_id=garage.id,
+        batch=next_batch(session, garage),
+        item_count=len(items),
+        content=content,
+        starts_at=starts_at,
     )
     session.add(export)
     for item in items:

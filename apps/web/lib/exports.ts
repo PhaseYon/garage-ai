@@ -56,13 +56,12 @@ export async function prepareFolder(): Promise<Target | undefined> {
 
 const pad = (number: number) => String(number).padStart(2, "0");
 
-export function fileName({ created_at, item_count }: Export, boxes: Item[]): string {
+export function fileName({ batch, created_at, item_count }: Export, boxes: Item[]): string {
   const made = new Date(created_at);
   const day = [made.getFullYear(), pad(made.getMonth() + 1), pad(made.getDate())].join("-");
-  const time = `${pad(made.getHours())}${pad(made.getMinutes())}${pad(made.getSeconds())}`;
   const [only] = item_count === 1 ? boxes : [];
   const what = only ? `box ${only.number}` : plural(item_count, "box");
-  return `ebay-${day}-${time}-${what.replace(" ", "-")}.csv`;
+  return `ebay-batch-${batch}-${day}-${what.replace(" ", "-")}.csv`;
 }
 
 async function unusedName(folder: Folder, name: string): Promise<string> {

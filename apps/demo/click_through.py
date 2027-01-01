@@ -369,7 +369,7 @@ def check_selling(app: Frame) -> None:
         see(lego, re.compile("Goes live"))
         press(app, "Undo")
         see(lego, "Ready to export")
-    with step(app, "each file's name says which box is in it"):
+    with step(app, "each file's name says its batch and which box is in it"):
         with app.page.expect_download() as first:
             press(lego, "Export")
         see(lego, re.compile("Goes live"))
@@ -377,10 +377,12 @@ def check_selling(app: Frame) -> None:
             press_next(app, row(app, "Nintendo"), "Export")
         see(row(app, "Nintendo"), re.compile("Goes live"))
         files = [first.value.suggested_filename, second.value.suggested_filename]
-        assert files[0].endswith("-box-2.csv") and files[1].endswith("-box-5.csv"), files
+        assert re.fullmatch(r"ebay-batch-2-.*-box-2\.csv", files[0]), files
+        assert re.fullmatch(r"ebay-batch-3-.*-box-5\.csv", files[1]), files
     with step(app, "a file downloads again exactly as it was"):
         go(app, "Exports")
         see(app, "Get them on eBay")
+        see(app, "Batch 3, 1 box")
         with app.page.expect_download() as again:
             press(app, "Download")
         assert again.value.path().read_bytes() == second.value.path().read_bytes()
