@@ -43,12 +43,12 @@ const QUESTIONS = [
   {
     question: "How long does a scan take?",
     answer:
-      "As long as two photos: one of the label, one of the closed box. You don’t wait for the price, so you can start the next box right away.",
+      "As long as it takes to snap the photos. If a box has several labels, photograph each one. Then go straight to the next box, because pricing runs in the background.",
   },
   {
     question: "How long until I see a price?",
     answer:
-      "Usually about half a minute. It happens in the background, and you can close the app once the photos are sent.",
+      "Usually about half a minute. Once the photos are sent, you can close the app and come back later.",
   },
   {
     question: "What do I do once it’s priced?",
@@ -82,7 +82,7 @@ const QUESTIONS = [
   {
     question: "Who can see my boxes?",
     answer:
-      "Only the people you invite. Label photos stay private. The photo of the closed box goes on your eBay listing.",
+      "Only the people you invite. Label photos stay private. Photos of the closed box go on your eBay listing.",
   },
 ];
 
@@ -101,25 +101,19 @@ function Section({ title, text, children }: { title: string; text?: string; chil
 export default function HomePage() {
   return (
     <div className="mx-auto max-w-7xl px-5 md:px-10">
-      <header className="flex h-20 items-center justify-between md:h-24">
+      <header className="flex h-18 items-center justify-between md:h-20">
         <span className="text-xl font-semibold">Garage AI</span>
         <ButtonLink href="/login">Log in</ButtonLink>
       </header>
       <main className="grid grid-cols-1 gap-24 pb-24 lg:gap-36">
-        <div className="grid grid-cols-1 gap-12 pt-8 lg:gap-16 lg:pt-14">
-          <div className="grid items-end gap-x-16 gap-y-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
-            <h1 className="text-[2.75rem]/12 tracking-tight text-balance md:text-7xl/19 lg:text-[5.5rem]/23">
+        <div className="grid grid-cols-1 gap-6 lg:gap-7">
+          <div className="grid gap-3">
+            <h1 className="text-[2.5rem]/11 tracking-tight text-balance md:text-5xl/14 lg:text-[3.5rem]/16">
               From a box in the garage to a listing on eBay
             </h1>
-            <div className="grid justify-items-start gap-6">
-              <p className="text-lg/7 text-soft lg:text-xl/8">
-                Take a photo of the label. Garage AI works out what’s inside, what it sells for, and writes
-                the listing.
-              </p>
-              <ButtonLink href="#demo" variant="action">
-                Watch one box
-              </ButtonLink>
-            </div>
+            <p className="text-soft lg:text-xl/8">
+              Photograph the label. Garage AI finds the price and writes the listing.
+            </p>
           </div>
           <ScanDemo />
         </div>

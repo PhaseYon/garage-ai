@@ -118,6 +118,15 @@
 }
 
 @layer components {
+  .demo-phone {
+    zoom: 0.85;
+    @media (width >= 64rem) and (height >= 52rem) {
+      zoom: 1;
+    }
+    @media (width >= 64rem) and (height >= 62rem) {
+      zoom: 1.15;
+    }
+  }
   .demo-clock[data-paused] * {
     animation-play-state: paused !important;
   }

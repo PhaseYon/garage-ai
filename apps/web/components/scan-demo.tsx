@@ -14,7 +14,7 @@ const FOUND = [
 const LISTING = [
   ["Condition", "New sealed"],
   ["Category", "Hard drives"],
-  ["Shipping", "About $12.13"],
+  ["Shipping you pay", "About $12.13"],
 ] as const;
 const LOWEST = 20;
 const HIGHEST = 95;
@@ -253,7 +253,7 @@ export function ScanDemo() {
         setIsPlaying(true);
         watcher.disconnect();
       },
-      { threshold: 0.4 },
+      { threshold: 0.2 },
     );
     watcher.observe(stage.current);
     return () => watcher.disconnect();
@@ -278,14 +278,13 @@ export function ScanDemo() {
   return (
     <section
       ref={stage}
-      id="demo"
       aria-label="Demo"
-      className="grid scroll-mt-6 grid-cols-1 gap-x-8 overflow-hidden rounded-4xl bg-accent p-6 text-white md:p-10 lg:grid-cols-[minmax(0,1fr)_auto] lg:grid-rows-[1fr_auto] lg:p-14 lg:pr-20"
+      className="grid grid-cols-1 gap-x-8 gap-y-5 overflow-hidden rounded-4xl bg-accent p-5 text-white md:p-10 lg:grid-cols-[minmax(0,1fr)_auto] lg:grid-rows-[1fr_auto] lg:gap-y-0 lg:px-14 lg:pr-20"
     >
-      <div aria-live="polite" className="min-h-48 md:min-h-36">
+      <div aria-live="polite" className="min-h-40 max-lg:order-1 md:min-h-28">
         <div key={current} className="animate-appear">
-          <h2 className="max-w-xl text-4xl/11 text-balance lg:text-6xl/17">{scene.title}</h2>
-          <p className="max-w-md pt-4 text-white/80 lg:pt-6 lg:text-xl/8">{scene.text}</p>
+          <h2 className="max-w-xl text-3xl/9 text-balance lg:text-6xl/17">{scene.title}</h2>
+          <p className="max-w-md pt-3 text-white/80 lg:pt-6 lg:text-xl/8">{scene.text}</p>
         </div>
       </div>
       <div
@@ -293,10 +292,10 @@ export function ScanDemo() {
         data-paused={isPlaying ? undefined : ""}
         className="demo-clock contents"
       >
-        <div className="flex justify-center py-6 lg:row-span-2 lg:py-0 lg:[zoom:1.15]">
+        <div className="demo-phone flex justify-center lg:row-span-2">
           <Phone>{scene.screen}</Phone>
         </div>
-        <div className="grid gap-3 self-end">
+        <div className="grid gap-3 self-end max-lg:order-2">
           <ol className="flex gap-2">
             {SCENES.map(({ name, seconds }, index) => (
               <li key={name} className="flex-1">

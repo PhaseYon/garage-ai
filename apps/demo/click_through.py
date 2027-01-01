@@ -653,7 +653,6 @@ def check_simulation(page: Page, app: Frame) -> None:
 
 def check_homepage(page: Page) -> None:
     with step(page.main_frame, "the homepage demo plays by itself, from the photo to eBay"):
-        link(page, "Watch one box").click()
         for text in ("Server hard drive", re.compile("not counted"), "$60", "Scheduled on eBay"):
             see(page, text, RESEARCH_MS)
         expect(button(page, "Play again")).to_be_visible(timeout=RESEARCH_MS)
