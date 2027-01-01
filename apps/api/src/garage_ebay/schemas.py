@@ -153,6 +153,10 @@ class NewBox(BaseModel):
     shelf: Shelf | None = None
 
 
+class NewLabels(BaseModel):
+    labels: Annotated[list[uuid.UUID], Field(min_length=1, max_length=MAX_LABELS)]
+
+
 class NewPhoto(BaseModel):
     upload_id: uuid.UUID
 

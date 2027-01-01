@@ -16,7 +16,8 @@ export function ScannedToday() {
   const { data: items } = useApi<Item[]>(ITEMS);
   const now = useNow();
   const midnight = new Date(now).setHours(0, 0, 0, 0);
-  const today = items?.filter((item) => Date.parse(item.created_at) >= midnight) ?? [];
+  const today =
+    items?.filter((item) => !item.archived_at && Date.parse(item.created_at) >= midnight) ?? [];
   const worth = useCountUp(madeCents(today) / 100);
   if (!today.length) return null;
   return (

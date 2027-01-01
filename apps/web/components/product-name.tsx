@@ -5,9 +5,10 @@ import Link from "next/link";
 import { type ReactNode, useState } from "react";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
-import { boxPage, needsName } from "@/lib/items";
+import { boxPage, isResearching, needsName } from "@/lib/items";
 import { saveItems } from "@/lib/moves";
 import type { FullItem } from "@/lib/types";
+import { NewLabelsLink } from "./start-over";
 import { Button, buttonClass, cardClass, ErrorText, Field, Form, inputClass } from "./ui";
 
 export function NameForm({
@@ -75,9 +76,14 @@ export function ProductName({ item }: { item: FullItem }) {
         <h2>{needsName(item) ? "What’s in this box?" : "Know what it is?"}</h2>
         <p className="text-soft">
           {needsName(item)
-            ? "The label didn’t say. Type the name or part number, and the app finds the price."
+            ? "The label didn’t say. Photograph it again, or type the name or part number."
             : "Type the name or part number, and the app finds the price again."}
         </p>
+        {!isResearching(item) && (
+          <div>
+            <NewLabelsLink item={item} />
+          </div>
+        )}
         <NameForm button={busy ? "Starting…" : "Find price"} busy={busy} onSubmit={findPrice}>
           <Link href={boxPage(item.id, "")} className={buttonClass("plain")}>
             Fill it in myself

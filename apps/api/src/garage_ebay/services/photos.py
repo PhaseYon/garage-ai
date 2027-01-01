@@ -67,6 +67,16 @@ def take_upload(upload_id: uuid.UUID, max_side: int = MAX_SIDE) -> bytes:
     return jpeg
 
 
+def save_labels(item: Item, jpegs: Sequence[bytes]) -> None:
+    old = label_keys(item)
+    item.label_count = len(jpegs)
+    new = label_keys(item)
+    for key, jpeg in zip(new, jpegs, strict=True):
+        storage().write(key, jpeg)
+    if extra := old[len(new) :]:
+        storage().delete(*extra)
+
+
 def add_box(
     session: Session,
     garage: Garage,
@@ -79,13 +89,11 @@ def add_box(
         id=box_id or uuid.uuid7(),
         garage=garage,
         number=next_number(session, garage),
-        label_count=len(jpegs),
         **fields,
     )
     session.add(item)
     session.flush()
-    for key, jpeg in zip(label_keys(item), jpegs, strict=True):
-        storage().write(key, jpeg)
+    save_labels(item, jpegs)
     enqueue(session, item)
     return item
 

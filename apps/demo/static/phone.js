@@ -8,7 +8,7 @@ function show(id, button) {
   window.box = undefined;
   aiming = setTimeout(() => (window.box = id), AIM_MS);
   for (const other of list.children) other.ariaPressed = other === button;
-  if (phone.contentWindow.location.pathname !== "/scan") {
+  if (!["/scan", "/box/labels"].includes(phone.contentWindow.location.pathname)) {
     phone.contentDocument.querySelector('nav a[href="/scan"]').click();
   }
 }

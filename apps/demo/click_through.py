@@ -123,6 +123,11 @@ def take_label(app: Frame) -> None:
     press(app, "Next")
 
 
+def retake_label(app: Frame, sample: str) -> None:
+    pick_box(app, sample)
+    take_label(app)
+
+
 def reopen_scan(app: Frame) -> None:
     go(app, "Home")
     app.page.wait_for_timeout(1_300)
@@ -260,6 +265,14 @@ def check_unnamed_box(app: Frame) -> None:
         see(app, re.compile("What.s in this box"))
         expect(app.get_by_role("img", name="The label")).to_be_visible()
         expect(button(app, "Find price")).to_be_disabled()
+    with step(app, "new label photos start the box over, and it keeps its number"):
+        link(app, "New label photos").click()
+        see(app, "Box 4 keeps its number")
+        retake_label(app, "Vintage")
+        see(app, "Box 4 is being priced from the new label")
+        expect(app.get_by_role("link", name="New label photos")).to_have_count(0)
+        see(app, re.compile("What.s in this box"), RESEARCH_MS)
+        see(app, "Box 4")
     with step(app, "naming the product starts the pricing"):
         app.get_by_label("Product name").fill("Vintage Radio")
         press(app, "Find price")
@@ -386,6 +399,31 @@ def check_editing(app: Frame) -> None:
         expect(app.get_by_text("You typed it")).to_have_count(0)
         press(app, "Undo")
         see(app, "You typed it")
+    with step(app, "new label photos from Edit survive a lost connection and wait as a retry"):
+        link(app, "Edit").click()
+        link(app, "New label photos").click()
+        app.page.route("**/labels", lambda route: route.abort())
+        retake_label(app, "Sony")
+        see(app, "Not sent yet")
+        app.page.unroute("**/labels")
+        press(app, "Try again")
+        link(app, "See it").click()
+        expect(button(app, "Use the retry")).to_be_visible(timeout=RESEARCH_MS)
+        expect(app.get_by_role("heading", level=1)).to_contain_text("LEGO")
+        see(app.locator("#retry"), re.compile("Sony"))
+    with step(app, "Edit adds and deletes listing photos, and starts a retry"):
+        link(app, "Edit").click()
+        photos = app.get_by_role("list", name="Photos").locator("img")
+        expect(photos).to_have_count(1)
+        photo = app.get_by_role("list", name="Photos").locator("input[type=file]")
+        photo.set_input_files(DEMO / "static/samples/lego.jpg")
+        expect(photos).to_have_count(2)
+        press(app, "Delete photo 2")
+        press(app.get_by_role("dialog"), "Delete")
+        expect(photos).to_have_count(1)
+        press(app, "Retry again")
+        link(app, "Pricing again…").click()
+        expect(button(app, "Use the retry")).to_be_visible(timeout=RESEARCH_MS)
 
 
 def check_selling(app: Frame) -> None:
@@ -444,6 +482,11 @@ def check_selling(app: Frame) -> None:
         press(app, "Dismiss")
         press(app, "Archive")
         link(app, "See archived").click()
+        expect(row(app, "Nintendo")).to_be_visible()
+        go(app, "Scan")
+        expect(button(app, "5 boxes scanned today")).to_be_visible()
+        go(app, "Home")
+        show_stage(app, "Archived")
         press(row(app, "Nintendo"), "Unarchive")
         see(app, "No boxes at this stage.")
         show_stage(app, "All")

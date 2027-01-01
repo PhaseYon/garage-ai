@@ -97,7 +97,7 @@ Pressed the wrong thing, or need an earlier stage? The ⋯ menu on a box moves i
 
 **You'd make** = the price minus estimated eBay fees and shipping. Shipping is free for the buyer, so the label comes out of this amount. Claude looks up the packed weight and size online, and the app finds the USPS Ground Advantage price for an average distance. It's rough, because the real cost depends on where the buyer lives. You can correct the weight with Edit. Type the real cost after a sale, and Money uses that instead.
 
-**Retry pricing,** at the bottom of a box's page, starts over from the same label and shows both answers side by side. It never changes an eBay listing. On a box that isn't exported, you can use the new answer and undo it.
+**Retry pricing,** at the bottom of a box's page, starts over from the label and shows both answers side by side. It never changes an eBay listing. On a box that isn't exported, you can use the new answer and undo it.
 
 ### Good to know
 
@@ -107,7 +107,8 @@ Pressed the wrong thing, or need an earlier stage? The ⋯ menu on a box moves i
 - If the label only has a part number, Claude searches the web for it, at most 3 times. If the brand, category or a field eBay requires is still missing, it searches again for that. Each search costs 1 cent.
 - A box counts as new and sealed unless the label says otherwise, such as "refurbished". You can change it with Edit.
 - Notes on the box, such as "don't sell", are ignored.
-- If Claude can't tell what it is, the app shows you the label and asks. Type the product, and pricing starts.
+- If Claude can't tell what it is, the app shows you the label and asks. Photograph the label again or type the product, and pricing starts.
+- **New label photos,** on a box's page and in Edit, replaces the label with up to 5 new photos and prices the box again. The box keeps its number, shelf and listing photos. If it already has a listing, the new answer waits beside the old one, like any retry. It costs the same as a new box.
 - Don't open and re-save the file in Excel. It can change the file.
 - Upload a scheduled file within 24 hours, before its start time passes.
 - A drafts file only accepts New or Used and has no photos. For open box and for parts, pick the condition on eBay.
@@ -178,7 +179,7 @@ uv run --with playwright python ../demo/click_through.py
 
 ## Your data
 
-- **Photos:** `apps/api/data/live-photos` for `live`, `apps/api/data/photos` for the website, or S3 when online. Location data is removed. In S3, label photos are private and kept until you delete the box.
+- **Photos:** `apps/api/data/live-photos` for `live`, `apps/api/data/photos` for the website, or S3 when online. Location data is removed. In S3, label photos are private and kept until you replace them or delete the box.
 - **Everything else:** Postgres, in a Docker volume or on Neon. `docker compose down -v` deletes the Docker one for good.
 - **Sent out:** when AI pricing is on, the label photos go to Anthropic, and the product name and condition go to Anthropic, SoldComps and CompsAPI. Frankfurter, the free exchange-rate site, only gets a currency code. Online, anyone with the link can open a photo of a closed box, because eBay has to load it. If you add their keys, Grafana gets the pricing traces and Sentry gets errors.
 

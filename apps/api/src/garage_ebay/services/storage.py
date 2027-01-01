@@ -59,7 +59,9 @@ class Folder:
         return self.link(key), {}
 
     def link(self, key: str) -> str:
-        return f"/api/files/{key}"
+        path = self.path(key)
+        changes = not key.startswith(PUBLIC_FOLDER) and path.exists()
+        return f"/api/files/{key}" + (f"?v={path.stat().st_mtime_ns}" if changes else "")
 
     def read(self, key: str) -> bytes:
         return self.path(key).read_bytes()

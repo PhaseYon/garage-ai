@@ -842,6 +842,67 @@ def test_a_retry_rereads_the_label_and_leaves_the_listed_box_alone(
     assert client.post(f"/items/{item.id}/retry/use").status_code == 409
 
 
+def send_labels(client: TestClient, item: Item, count: int = 1) -> int:
+    labels = [upload(client, jpeg(50)) for _ in range(count)]
+    return client.put(f"/items/{item.id}/labels", json={"labels": labels}).status_code
+
+
+def test_new_labels_start_an_unnamed_box_over_and_keep_its_number(
+    client: TestClient, session: Session, item: Item, sites: FakeSites, fake: FakeClaude
+) -> None:
+    fake.label = claude.Label(product=None, condition=Condition.USED)
+    before = research_box(client, session, item)
+    fake.label = claude.Label(product="Sony WH-1000XM4", condition=Condition.NEW)
+    sites.replies[RECENT] = [recent(180, 190, 200)]
+
+    started = send_labels(client, item, 2)
+    busy = send_labels(client, item)
+    session.rollback()
+    body = finished(client, session, item)
+
+    assert (started, busy) == (202, 409)
+    assert (before["research_state"], body["research_state"]) == ("needs_name", "ready")
+    assert (body["number"], body["photos"]) == (before["number"], before["photos"])
+    assert (body["price"], body["condition"], body["retry"]) == ("160.00", "new", None)
+    assert [len(photos) for photos in fake.photos] == [1, 2]
+    assert fake.photos[1][0] != fake.photos[0][0]
+
+
+def test_new_labels_on_a_priced_box_wait_as_a_retry(
+    client: TestClient, session: Session, item: Item, sites: FakeSites, fake: FakeClaude
+) -> None:
+    sites.replies[RECENT] = [recent(180, 190, 200), recent(180, 190, 200)]
+    assert send_labels(client, item, 2) == 202
+    session.rollback()
+    before = finished(client, session, item)
+    second = label_keys(item)[1]
+    fake.label.product = "Sony WH-1000XM5"
+
+    assert send_labels(client, item) == 202
+    session.rollback()
+    body = finished(client, session, item)
+
+    assert (body["product_name"], body["price"]) == (before["product_name"], before["price"])
+    assert body["retry"]["product_name"] == "Sony WH-1000XM5"
+    assert (len(before["labels"]), len(body["labels"]), len(fake.photos[1])) == (2, 1, 1)
+    with pytest.raises(ClientError, match="NoSuchKey"):
+        storage().read(second)
+
+
+def test_unreadable_new_labels_change_nothing(
+    client: TestClient, session: Session, item: Item
+) -> None:
+    before = current(client, session, item)
+    bad = {"labels": [upload(client, b"not an image")]}
+
+    assert client.put(f"/items/{item.id}/labels", json=bad).status_code == 422
+    assert client.put(f"/items/{item.id}/labels", json={"labels": []}).status_code == 422
+
+    after = current(client, session, item)
+    assert after | {"labels": []} == before | {"labels": []}
+    assert storage().read(label_keys(item)[0]) == jpeg()
+
+
 def test_using_a_retry_swaps_the_results_and_can_be_undone(
     client: TestClient, session: Session, item: Item, sites: FakeSites, fake: FakeClaude
 ) -> None:

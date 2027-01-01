@@ -9,8 +9,9 @@ import { toast } from "@/lib/toasts";
 import type { FullItem, Item } from "@/lib/types";
 import { CategoryField } from "./category-field";
 import { ConditionOptions } from "./condition-options";
-import { LabelPhotos } from "./item-photos";
+import { ItemPhotos, LabelPhotos } from "./item-photos";
 import { SpecificsFields } from "./specifics-fields";
+import { StartOver } from "./start-over";
 import { BottomBar, Button, cardClass, DETAIL_LIMIT, Field, Form, inputClass } from "./ui";
 
 const TITLE_LIMIT = 80;
@@ -208,8 +209,12 @@ export function ItemEditor({
             <button type="submit" hidden />
           </fieldset>
         </Form>
-        <div className="max-lg:order-first lg:sticky lg:top-8">
+        <div className="grid grid-cols-1 gap-3 max-lg:order-first lg:sticky lg:top-8">
+          <ItemPhotos item={item} canEdit />
           <LabelPhotos labels={item.labels} startsOpen={isWide} />
+          <div className="flex flex-wrap gap-3">
+            <StartOver item={item} isEditing />
+          </div>
         </div>
       </div>
       <BottomBar

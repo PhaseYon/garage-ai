@@ -58,18 +58,22 @@ def enqueue(session: Session, item: Item, start_at: datetime | None = None) -> N
     session.commit()
 
 
+def start_over(session: Session, item: Item, product_name: str | None = None) -> None:
+    item.product_name = product_name
+    item.label_read = product_name is not None
+    item.research_findings = None
+    item.research_error = None
+    item.research_tries = 0
+    enqueue(session, item)
+
+
 def name_product(session: Session, item: Item, product_name: str) -> None:
     lock_editable(session, item)
     if item.research_state is ResearchState.RUNNING:
         raise ItemRuleError("This item is already being researched.")
     if item.price_runs:
         raise ItemRuleError("This item already has a price. Edit it instead.")
-    item.product_name = product_name
-    item.label_read = True
-    item.research_findings = None
-    item.research_error = None
-    item.research_tries = 0
-    enqueue(session, item)
+    start_over(session, item, product_name)
 
 
 def claim(session: Session, item_id: uuid.UUID) -> bool:

@@ -31,7 +31,7 @@ export function Nav() {
 
   const toShip = items?.filter(({ status, archived_at }) => status === "sold" && !archived_at).length;
   const isCurrent = (href: string) =>
-    pathname === href || (href === "/boxes" && pathname === "/box") ? "page" : undefined;
+    pathname === href || (href === "/boxes" && pathname.startsWith("/box")) ? "page" : undefined;
 
   return (
     <header className="md:flex md:h-24 md:items-center md:gap-12">

@@ -1,4 +1,4 @@
-import { api } from "./api";
+import { api, upload } from "./api";
 import { change, read, reload, write } from "./cache";
 import { prepareFolder, saveExport } from "./exports";
 import { money } from "./format";
@@ -56,6 +56,16 @@ const postRetry = (item: FullItem, action = "") =>
 
 export async function retryPricing(item: FullItem): Promise<void> {
   saveItems([await postRetry(item)]);
+}
+
+export async function replaceLabels({ id }: Item, photos: File[]): Promise<void> {
+  const labels = await Promise.all(photos.map((photo) => upload(photo)));
+  const item = await change(() => api<FullItem>(`${itemPath(id)}/labels`, "PUT", { labels }));
+  saveItems([item]);
+  toast({
+    text: `${boxNames([item])} is being priced from the new label`,
+    link: { href: `${boxPage(id)}${item.retry ? "#retry" : ""}`, text: "See it" },
+  });
 }
 
 export async function swapRetry(item: FullItem): Promise<void> {

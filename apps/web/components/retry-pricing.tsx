@@ -3,11 +3,12 @@
 import { money } from "@/lib/format";
 import { useAction } from "@/lib/hooks";
 import { CONDITION_LABELS, isEditable, isResearching, needsName, sizeText } from "@/lib/items";
-import { retryPricing, swapRetry } from "@/lib/moves";
+import { swapRetry } from "@/lib/moves";
 import { attempt } from "@/lib/toasts";
 import type { FullItem } from "@/lib/types";
 import { Icon } from "./icon";
 import { Research } from "./item-research";
+import { StartOver } from "./start-over";
 import { Button, cardClass, StatusText } from "./ui";
 
 type Row = [name: string, before: string, after: string];
@@ -116,13 +117,12 @@ export function RetryPricing({ item }: { item: FullItem }) {
   const canUse = retry?.price && !isRunning && isEditable(item) && !item.archived_at;
   if (isResearching(item) || (!item.labels.length && !item.product_name)) return null;
 
-  const press = (work: () => Promise<void>) => () => void run(() => attempt(work));
   return (
     <section id="retry" className={`${cardClass} grid scroll-mt-4 grid-cols-1 gap-5`}>
       <div className="grid gap-1">
         <h2>Retry pricing</h2>
         <p className="text-soft">
-          Claude starts over from {item.labels.length ? "the same label" : "the name you typed"}, and
+          Claude starts over from {item.labels.length ? "the label" : "the name you typed"}, and
           you compare the two answers.{" "}
           {isEditable(item)
             ? "This box stays as it is unless you use the new one."
@@ -144,14 +144,12 @@ export function RetryPricing({ item }: { item: FullItem }) {
             <Button
               variant={isInUse(item, retry) ? "card" : "action"}
               disabled={busy}
-              onClick={press(() => swapRetry(item))}
+              onClick={() => void run(() => attempt(() => swapRetry(item)))}
             >
               {isInUse(item, retry) ? "Switch back" : "Use the retry"}
             </Button>
           )}
-          <Button variant="card" disabled={busy} onClick={press(() => retryPricing(item))}>
-            {retry ? "Retry again" : "Retry pricing"}
-          </Button>
+          <StartOver item={item} />
         </div>
       )}
     </section>
