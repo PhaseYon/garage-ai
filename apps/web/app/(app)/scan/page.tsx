@@ -2,32 +2,36 @@
 
 import { useState } from "react";
 import { NameForm } from "@/components/product-name";
-import { LastBox, ScannedToday } from "@/components/scanned-today";
+import { ScannedToday } from "@/components/scanned-today";
 import { ShelfPicker, useShelf } from "@/components/shelf-picker";
 import { TakePhoto } from "@/components/take-photo";
 import { Button, Message, Popup } from "@/components/ui";
+import { WriteNumber } from "@/components/write-number";
 import { addPhoto, startBox, useBoxes } from "@/lib/boxes";
 import { useMe } from "@/lib/me";
 
 const MAX_LABELS = 5;
 
 function Steps({ garage, shelf }: { garage: string; shelf?: string }) {
-  const last = useBoxes().findLast((saved) => saved.garage === garage);
+  const boxes = useBoxes();
   const [labels, setLabels] = useState<File[]>([]);
-  const [box, setBox] = useState<string>();
+  const [started, setStarted] = useState<string>();
+  const [isPhotographed, setIsPhotographed] = useState(false);
+  const box = boxes.find(({ id }) => id === started);
   const [phoneCamera, setPhoneCamera] = useState(false);
-  const camera = {
-    phoneCamera,
-    onPhoneCamera: setPhoneCamera,
-    note: box || labels.length ? undefined : <LastBox key={last?.id} box={last} />,
-  };
+  const camera = { phoneCamera, onPhoneCamera: setPhoneCamera };
 
-  const start = (finished: File[]) => {
-    setBox(startBox({ garage, labels: finished, shelf }));
+  const start = (known: { labels: File[] } | { product_name: string }) => {
+    setStarted(startBox({ garage, shelf, ...known }));
+    setIsPhotographed(false);
     setLabels([]);
   };
 
-  if (box !== undefined) {
+  if (box && isPhotographed) {
+    return <WriteNumber box={box} onDone={() => setStarted(undefined)} />;
+  }
+
+  if (box) {
     return (
       <TakePhoto
         key="box"
@@ -36,11 +40,11 @@ function Steps({ garage, shelf }: { garage: string; shelf?: string }) {
         hint="Buyers see this one, so keep the labels out of it."
         check="Good for the listing?"
         onDone={(photo) => {
-          addPhoto(box, photo);
-          setBox(undefined);
+          addPhoto(box.id, photo);
+          setIsPhotographed(true);
         }}
       >
-        <Button variant="plain" onClick={() => setBox(undefined)}>
+        <Button variant="plain" onClick={() => setIsPhotographed(true)}>
           Skip photo
         </Button>
       </TakePhoto>
@@ -55,12 +59,12 @@ function Steps({ garage, shelf }: { garage: string; shelf?: string }) {
         title="Photograph another label"
         hint={`${labels.length} of up to ${MAX_LABELS} taken for this box.`}
         check="Is the text sharp?"
-        onDone={(label) => start([...labels, label])}
+        onDone={(label) => start({ labels: [...labels, label] })}
         onAnother={
           labels.length + 1 < MAX_LABELS ? (label) => setLabels([...labels, label]) : undefined
         }
       >
-        <Button variant="plain" onClick={() => start(labels)}>
+        <Button variant="plain" onClick={() => start({ labels })}>
           No more labels
         </Button>
       </TakePhoto>
@@ -74,14 +78,14 @@ function Steps({ garage, shelf }: { garage: string; shelf?: string }) {
       title="Photograph the label"
       hint="Get the name or part number close and sharp."
       check="Is the text sharp?"
-      onDone={(label) => start([label])}
+      onDone={(label) => start({ labels: [label] })}
       onAnother={(label) => setLabels([label])}
     >
       <Popup title="No label?" trigger="Type the name instead" variant="plain" startsTyping>
         <div className="px-4 pb-3 md:px-3">
           <NameForm
             button="Next"
-            onSubmit={(product_name) => setBox(startBox({ garage, product_name, shelf }))}
+            onSubmit={(product_name) => start({ product_name })}
           />
         </div>
       </Popup>

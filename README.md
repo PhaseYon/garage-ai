@@ -83,7 +83,7 @@ docker compose exec db psql -U garage garage_ebay_live -c "select trace_id, name
 
 | Step | Where | What you do |
 | --- | --- | --- |
-| 1. Scan | Scan | Photograph the label, close and sharp. "Add another" takes up to 5 labels per box. Claude starts as soon as you press Next. Then photograph the closed box for the listing, or skip it. Write the number you see on the box. Move on to the next box while Claude works. You can also type the product name instead |
+| 1. Scan | Scan | Photograph the label, close and sharp. "Add another" takes up to 5 labels per box. Claude starts as soon as you press Next. Then photograph the closed box for the listing, or skip it. Write the number you see on the box and press Done. Move on to the next box while Claude works. You can also type the product name instead |
 | 2. Check | Home | Look over the names, prices and categories. To change one, open it and press Edit |
 | 3. Export | Home | Press Export on one box, on a few you selected, or under Next up for every ready one. You get one file, named by its batch number. A box needs a title, photo, price and every field eBay requires for its category |
 | 4. Upload | [Seller Hub](https://www.ebay.com/sh/reports/uploads) | Upload the file, then check eBay's results for failed rows. The Exports page links to each of these places |

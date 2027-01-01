@@ -68,6 +68,11 @@ export function closeCamera(): void {
   closing = setTimeout(stopCamera, KEEP_OPEN_MS);
 }
 
+export function keepCamera(): () => void {
+  clearTimeout(closing);
+  return closeCamera;
+}
+
 export function readFlashlight(stream: MediaStream): boolean | undefined {
   const track = stream.getVideoTracks()[0];
   const canSwitch = [track?.getCapabilities?.().torch].flat().includes(true);

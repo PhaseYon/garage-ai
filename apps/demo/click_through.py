@@ -11,6 +11,7 @@ DEMO = Path(__file__).resolve().parent
 FAILURE = DEMO / "data/failure.png"
 RESEARCH_MS = 20_000
 DOUBLE_TAP_MS = 350
+PANEL_LOADS_MS = 1_500
 EXPORT_BUTTON = re.compile(r"^Export( \d+)?$")
 CHANGE_BUTTON = re.compile("^(Mark .*|Select)$")
 
@@ -128,12 +129,21 @@ def reopen_scan(app: Frame) -> None:
     go(app, "Scan")
 
 
+def write_number(app: Frame, number: int) -> None:
+    see(app, "Write this number on the box")
+    expect(app.locator("strong", has_text=re.compile(f"^{number}$"))).to_be_visible()
+    app.page.wait_for_timeout(DOUBLE_TAP_MS)
+    press(app, "Done")
+    see(app, f"Marked with {number}")
+    see(app, "Photograph the label")
+
+
 def scan(app: Frame, title: str, number: int) -> None:
     pick_box(app, title)
     take_label(app)
     take_photo(app, "Photograph the closed box")
     press(app, "Next")
-    see(app, f"Box {number} saved.")
+    write_number(app, number)
 
 
 def pick_category(app: Frame) -> None:
@@ -143,6 +153,7 @@ def pick_category(app: Frame) -> None:
 
 def check_first_run(app: Frame) -> None:
     with step(app, "an empty garage explains how it works"):
+        app.page.wait_for_timeout(PANEL_LOADS_MS)
         press(app.page.main_frame, "Empty it")
         see(app, "Turn your first box into money")
         link(app, "Scan a box").click()
@@ -183,12 +194,16 @@ def check_scanning(app: Frame) -> None:
     with step(app, "pricing starts before the photo of the closed box"):
         see(app.page.main_frame, "Reading the label")
         see(app, "Photograph the closed box")
-        expect(app.get_by_text("Box 1 saved.")).to_have_count(0)
     with step(app, "a photo of the closed box finishes it, and says which number to write on it"):
         take_photo(app, "Photograph the closed box")
         see(app, "Good for the listing?")
         press(app, "Next")
-        see(app, re.compile("Box 1 saved. Write 1 on it"))
+        write_number(app, 1)
+    with step(app, "the next box starts clean, also after leaving and coming back"):
+        for _ in range(2):
+            expect(app.get_by_role("heading", level=1)).to_have_text("Photograph the label")
+            expect(app.get_by_text(re.compile("Marked with|Write this"))).to_have_count(0)
+            reopen_scan(app)
     with step(app, "a lost connection keeps the box on the phone, and trying again sends it"):
         pick_box(app, "LEGO")
         app.page.route("**/api/items/**", lambda route: route.abort())
@@ -203,7 +218,7 @@ def check_scanning(app: Frame) -> None:
         see(app, "1 photo not sent yet.")
         app.page.unroute("**/photos")
         press(app, "Try again")
-        see(app, "Box 2 saved.")
+        write_number(app, 2)
     with step(app, "scan a box whose pricing will fail, and one with an unreadable label"):
         scan(app, "Obscure", 3)
         scan(app, "Vintage", 4)
@@ -211,7 +226,7 @@ def check_scanning(app: Frame) -> None:
         pick_box(app, "Nintendo")
         take_label(app)
         press(app, "Skip photo")
-        see(app, "Box 5 saved.")
+        write_number(app, 5)
     with step(app, "without flashlight control, the button opens the phone's own camera"):
         app.evaluate(NO_FLASHLIGHT)
         reopen_scan(app)
@@ -599,14 +614,14 @@ def check_computer(app: Frame) -> None:
         page.keyboard.type("Vintage Radio")
         press(app.locator("[popover]:popover-open"), "Next")
         press(app, "Skip photo")
-        see(app, "Box 59 saved.")
+        write_number(app, 59)
     with step(app, "computer: upload a label and a photo"):
         for name in ("sony-label", "sony"):
             with page.expect_file_chooser() as chooser:
                 app.get_by_text("Upload a photo").click()
             chooser.value.set_files(DEMO / f"static/samples/{name}.jpg")
             press(app, "Next")
-        see(app, "Box 60 saved.")
+        write_number(app, 60)
 
 
 def check_simulation(page: Page, app: Frame) -> None:

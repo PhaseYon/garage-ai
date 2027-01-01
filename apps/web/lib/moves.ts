@@ -11,7 +11,7 @@ import type { Export, FullItem, Item, Status } from "./types";
 
 export const ITEMS = "/items";
 export const EXPORTS = "/exports";
-const DOUBLE_TAP_MS = 350;
+export const DOUBLE_TAP_MS = 350;
 
 const DONE: Record<Status, string> = {
   scanned: "needs details",

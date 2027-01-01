@@ -1,11 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import type { SavedBox } from "@/lib/boxes";
 import { useApi } from "@/lib/cache";
 import { dollars, money, plural } from "@/lib/format";
 import { useCountUp, useNow } from "@/lib/hooks";
-import { boxPage, isResearching, itemName, statusText } from "@/lib/items";
+import { boxPage, itemName, statusText } from "@/lib/items";
 import { madeCents } from "@/lib/money";
 import { ITEMS } from "@/lib/moves";
 import type { Item } from "@/lib/types";
@@ -52,35 +51,5 @@ export function ScannedToday() {
         ))}
       </ul>
     </Popup>
-  );
-}
-
-export function LastBox({ box }: { box?: SavedBox }) {
-  const { data: items } = useApi<Item[]>(ITEMS);
-  if (!box || box.state === "failed") return null;
-  const item = items?.find(({ id }) => id === box.id);
-  return (
-    <div
-      role="status"
-      className="mx-auto w-fit max-w-full animate-appear rounded-2xl bg-ink px-4 py-2.5 text-white"
-    >
-      {box.number === undefined ? (
-        "Saving this box…"
-      ) : (
-        <>
-          <p>
-            <strong className="font-semibold">Box {box.number} saved.</strong> Write{" "}
-            <strong className="font-semibold">{box.number}</strong> on it.
-          </p>
-          <p className="line-clamp-1 wrap-anywhere text-white/75">
-            {item?.price
-              ? `${itemName(item)}, ${money(item.price)}`
-              : item && !isResearching(item)
-                ? "Needs details from you"
-                : "Finding the price…"}
-          </p>
-        </>
-      )}
-    </div>
   );
 }
