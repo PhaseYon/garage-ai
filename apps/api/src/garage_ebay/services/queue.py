@@ -15,7 +15,6 @@ from garage_ebay.models import Item, ResearchState
 from garage_ebay.services.items import (
     RESEARCHING,
     ItemRuleError,
-    get_preferences,
     lock_editable,
     refresh_draft_status,
 )
@@ -53,7 +52,7 @@ def send(item: Item, start_at: datetime) -> None:
 def enqueue(session: Session, item: Item, start_at: datetime | None = None) -> None:
     item.research_state = ResearchState.WAITING
     item.research_at = start_at or datetime.now(UTC)
-    refresh_draft_status(item, get_preferences(session))
+    refresh_draft_status(item)
     session.flush()
     send(item, item.research_at)
     session.commit()
@@ -74,8 +73,8 @@ def name_product(session: Session, item: Item, product_name: str) -> None:
 
 
 def claim(session: Session, item_id: uuid.UUID) -> bool:
-    item = session.get_one(Item, item_id, with_for_update=True)
-    if item.research_state not in RESEARCHING:
+    item = session.get(Item, item_id, with_for_update=True)
+    if item is None or item.research_state not in RESEARCHING:
         return False
     now = datetime.now(UTC)
     if item.research_at and item.research_at > now:
@@ -106,14 +105,18 @@ def due_boxes(session: Session) -> Sequence[uuid.UUID]:
 
 
 def put_back(session: Session, item_id: uuid.UUID, until: datetime) -> None:
-    item = session.get_one(Item, item_id, with_for_update=True)
+    item = session.get(Item, item_id, with_for_update=True)
+    if item is None:
+        return
     if item.research_tries >= MAX_TRIES:
         return mark_failed(session, item_id, TOO_BUSY)
     enqueue(session, item, until)
 
 
 def mark_failed(session: Session, item_id: uuid.UUID, message: str) -> None:
-    item = session.get_one(Item, item_id, with_for_update=True)
+    item = session.get(Item, item_id, with_for_update=True)
+    if item is None:
+        return
     item.research_state = ResearchState.FAILED
     item.research_error = message
     session.commit()

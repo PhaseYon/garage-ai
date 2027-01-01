@@ -32,8 +32,8 @@ export interface PriceRun {
 }
 
 export interface Item {
-  labels?: string[];
   id: string;
+  number: number;
   sku: string;
   status: Status;
   research_state: ResearchState;
@@ -41,26 +41,34 @@ export interface Item {
   research_at: string | null;
   product_name: string | null;
   title: string | null;
-  description: string | null;
-  category_id: string | null;
   category: string | null;
   brand: string | null;
+  shelf: string | null;
+  missing: string[];
+  price: string | null;
+  payout: string | null;
+  sold_price: string | null;
+  shipping_cost: string | null;
+  photos: { id: string; url: string }[];
+  export: Omit<Export, "item_count"> | null;
+  created_at: string;
+  listed_at: string | null;
+  sold_at: string | null;
+  shipped_at: string | null;
+  archived_at: string | null;
+}
+
+export interface FullItem extends Item {
+  description: string | null;
+  category_id: string | null;
   item_type: string | null;
   specifics: Record<string, string | null>;
   condition: Condition;
   market_price: string | null;
   discount_percent: number | null;
   final_price: string | null;
-  price: string | null;
-  payout: string | null;
-  photos: { id: string; url: string }[];
-  price_runs?: PriceRun[];
-  created_at: string;
-}
-
-export interface ItemProps {
-  item: Item;
-  onChange: (item: Item) => void;
+  labels: string[];
+  price_runs: PriceRun[];
 }
 
 export interface UploadLink {
@@ -74,7 +82,8 @@ export interface Category {
   path: string;
 }
 
-export interface CategoryRules {
+export interface CategoryDetails {
+  path: string;
   required: string[];
   suggestions: Record<string, string[]>;
 }
@@ -86,10 +95,30 @@ export interface Export {
   created_at: string;
 }
 
-export interface Preferences {
-  discount_percent: number;
-}
-
 export type Role = "admin" | "editor" | "viewer";
 
-export type Member = { email: string; role: Role };
+export interface Member {
+  email: string;
+  role: Role;
+  joined_at: string | null;
+}
+
+export interface Garage {
+  id: string;
+  name: string;
+  ships_from: string;
+  discount_percent: number;
+  monthly_goal: string | null;
+}
+
+export interface Me {
+  email: string;
+  has_logins: boolean;
+  starts_garages: boolean;
+  goes_live: boolean;
+  garages: { role: Role; garage: Garage }[];
+}
+
+export interface Invited {
+  emailed: boolean | null;
+}

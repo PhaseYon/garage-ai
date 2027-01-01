@@ -1,14 +1,22 @@
 import uuid
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Annotated, Literal, Self
+from typing import Annotated, Self
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+)
 
-from garage_ebay.models import Condition, Item, ItemStatus, Preferences, ResearchState, Role
+from garage_ebay.models import Condition, Item, ItemStatus, ResearchState, Role
 from garage_ebay.services.categories import load_categories
+from garage_ebay.services.items import find_missing
 from garage_ebay.services.photos import MAX_LABELS, photo_link
-from garage_ebay.services.pricing import asking_price, payout_before_shipping, to_cents
+from garage_ebay.services.pricing import asking_price, payout, to_cents
 from garage_ebay.services.specifics import DETAIL_LIMIT
 
 Money = Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=2)]
@@ -16,29 +24,64 @@ Email = Annotated[str, Field(pattern=r"^\S+@\S+\.\S+$", max_length=320), AfterVa
 ProductName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Detail = Annotated[str, Field(min_length=1, max_length=DETAIL_LIMIT)]
 Percent = Annotated[int, Field(ge=0, le=90)]
-ManualStatus = Literal[
-    ItemStatus.SCANNED,
-    ItemStatus.READY,
-    ItemStatus.LISTED,
-    ItemStatus.SOLD,
-    ItemStatus.SHIPPED,
-    ItemStatus.ENDED,
-    ItemStatus.FAILED,
-    ItemStatus.ARCHIVED,
-]
+Shelf = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+GarageName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+Town = Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)]
+Boxes = Annotated[list[uuid.UUID], Field(min_length=1, max_length=2_000)]
+Moment = Annotated[AwareDatetime, Field(default_factory=lambda: datetime.now(UTC))]
 
 
 class FromRow(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class MemberModel(FromRow):
+class MemberRead(FromRow):
     email: str
     role: Role
+    joined_at: datetime | None
 
 
-class MemberUpdate(MemberModel):
+class MemberUpdate(BaseModel):
     email: Email
+    role: Role
+    invite: bool = False
+
+
+class Invited(BaseModel):
+    emailed: bool | None = None
+
+
+class GarageRead(FromRow):
+    id: uuid.UUID
+    name: str
+    ships_from: str
+    discount_percent: int
+    monthly_goal: Decimal | None
+
+
+class GarageUpdate(BaseModel):
+    name: GarageName = ""
+    ships_from: Town = ""
+    discount_percent: Percent = 0
+    monthly_goal: Money | None = None
+
+
+class NewGarage(BaseModel):
+    name: GarageName
+    email: Email | None = None
+
+
+class MyGarage(FromRow):
+    role: Role
+    garage: GarageRead
+
+
+class Me(BaseModel):
+    email: str
+    has_logins: bool
+    starts_garages: bool
+    goes_live: bool
+    garages: list[MyGarage]
 
 
 class ItemUpdate(BaseModel):
@@ -52,10 +95,30 @@ class ItemUpdate(BaseModel):
     market_price: Money | None = None
     discount_percent: Percent | None = None
     final_price: Money | None = None
+    shelf: Shelf | None = None
+    sold_price: Money | None = None
+    shipping_cost: Annotated[Decimal, Field(ge=0, max_digits=10, decimal_places=2)] | None = None
+    listed_at: Moment
+    sold_at: Moment
+    shipped_at: Moment
 
 
 class StatusUpdate(BaseModel):
-    status: ManualStatus
+    ids: Boxes
+    status: ItemStatus
+
+
+class ArchiveUpdate(BaseModel):
+    ids: Boxes
+    archived: bool
+
+
+class DeleteBoxes(BaseModel):
+    ids: Boxes
+
+
+class NewExport(BaseModel):
+    ids: Boxes
 
 
 class UploadLink(BaseModel):
@@ -65,8 +128,10 @@ class UploadLink(BaseModel):
 
 
 class NewBox(BaseModel):
+    id: uuid.UUID | None = None
     labels: Annotated[list[uuid.UUID], Field(max_length=MAX_LABELS)] = []
     product_name: ProductName | None = None
+    shelf: Shelf | None = None
 
 
 class NewPhoto(BaseModel):
@@ -111,8 +176,19 @@ class PhotoRead(FromRow):
     url: str = ""
 
 
+class ExportTimes(FromRow):
+    id: uuid.UUID
+    starts_at: datetime | None
+    created_at: datetime
+
+
+class ExportRead(ExportTimes):
+    item_count: int
+
+
 class ItemSummary(FromRow):
     id: uuid.UUID
+    number: int
     sku: str
     status: ItemStatus
     research_state: ResearchState
@@ -120,45 +196,43 @@ class ItemSummary(FromRow):
     research_at: datetime | None
     product_name: str | None
     title: str | None
-    description: str | None
-    category_id: str | None
     category: str | None = None
     brand: str | None
+    shelf: str | None
+    missing: list[str] = []
+    price: Decimal | None = None
+    payout: Decimal | None = None
+    sold_price: Decimal | None
+    shipping_cost: Decimal | None
+    photos: list[PhotoRead]
+    export: ExportTimes | None
+    created_at: datetime
+    listed_at: datetime | None
+    sold_at: datetime | None
+    shipped_at: datetime | None
+    archived_at: datetime | None
+
+    @classmethod
+    def build(cls, item: Item) -> Self:
+        read = cls.model_validate(item)
+        for photo in read.photos:
+            photo.url = photo_link(photo.id)
+        category = load_categories().get(item.category_id or "")
+        read.category = category.path if category else None
+        read.missing = find_missing(item)
+        read.price = asking_price(item)
+        read.payout = payout(item)
+        return read
+
+
+class ItemRead(ItemSummary):
+    description: str | None
+    category_id: str | None
     item_type: str | None
     specifics: dict[str, str | None]
     condition: Condition
     market_price: Decimal | None
     discount_percent: int | None
     final_price: Decimal | None
-    price: Decimal | None = None
-    payout: Decimal | None = None
-    photos: list[PhotoRead]
-    created_at: datetime
-
-    @classmethod
-    def build(cls, item: Item, preferences: Preferences) -> Self:
-        read = cls.model_validate(item)
-        for photo in read.photos:
-            photo.url = photo_link(photo.id)
-        category = load_categories().get(item.category_id or "")
-        read.category = category.path if category else None
-        read.price = asking_price(item, preferences)
-        if read.price is not None:
-            read.payout = payout_before_shipping(read.price)
-        return read
-
-
-class ItemRead(ItemSummary):
     labels: list[str] = []
     price_runs: list[PriceRunRead]
-
-
-class ExportRead(FromRow):
-    id: uuid.UUID
-    item_count: int
-    starts_at: datetime | None
-    created_at: datetime
-
-
-class PreferencesModel(FromRow):
-    discount_percent: Percent

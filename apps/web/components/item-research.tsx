@@ -1,5 +1,6 @@
-import { money, researchFailed, researchNote } from "@/lib/items";
-import type { Comparable, Item, PriceRun } from "@/lib/types";
+import { money } from "@/lib/format";
+import { researchFailed, researchNote } from "@/lib/items";
+import type { Comparable, FullItem, PriceRun } from "@/lib/types";
 import { OutsideLink, StatusText } from "./ui";
 
 const summaryClass = "flex min-h-12 cursor-pointer items-center underline underline-offset-4";
@@ -54,13 +55,15 @@ function Research({ run: { reasoning, comparables } }: { run: PriceRun }) {
   );
 }
 
-export function ItemResearch({ item }: { item: Item }) {
-  const latest = item.price_runs?.at(-1);
+export function ItemResearch({ item }: { item: FullItem }) {
+  const latest = item.price_runs.at(-1);
+  const note = researchNote(item);
+  if (!latest && !note) return null;
   return (
     <section className="grid content-start gap-4">
-      <h2>Price research</h2>
-      <StatusText>{researchNote(item)}</StatusText>
-      {researchFailed(item) && <p>Press Edit to set the price and fill in the listing yourself.</p>}
+      <h2>Why this price</h2>
+      <StatusText>{note}</StatusText>
+      {researchFailed(item) && <p>You can set the price and fill in the listing yourself.</p>}
       {latest && <Research run={latest} />}
     </section>
   );

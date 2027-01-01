@@ -10,7 +10,9 @@ URL = "http://localhost:3100"
 DEMO = Path(__file__).resolve().parent
 FAILURE = DEMO / "data/failure.png"
 RESEARCH_MS = 20_000
-FILTER_BUTTON = "main [popovertarget=filter-menu]:not([aria-pressed])"
+DOUBLE_TAP_MS = 350
+EXPORT_BUTTON = re.compile(r"^Export( \d+)?$")
+CHANGE_BUTTON = re.compile("^(Mark .*|Select)$")
 
 CAMERA_SHOWS_A_BOX = """() => {
   const canvas = Object.assign(document.createElement("canvas"), { width: 64, height: 1 });
@@ -28,6 +30,9 @@ NO_FLASHLIGHT = """() => {
     return stream;
   };
 }"""
+
+Text = str | re.Pattern[str]
+Scope = Page | Frame | Locator
 
 steps = 0
 browser_errors: list[str] = []
@@ -48,12 +53,56 @@ def step(app: Frame, name: str) -> Iterator[None]:
     print(f"ok   {name}")
 
 
-def button(app: Frame, name: str) -> Locator:
-    return app.get_by_role("button", name=name).first
+def button(scope: Scope, name: Text) -> Locator:
+    return scope.get_by_role("button", name=name, exact=True).first
 
 
-def see(app: Frame, text: str | re.Pattern[str], timeout: float = 8_000) -> None:
-    expect(app.get_by_text(text).filter(visible=True).first).to_be_visible(timeout=timeout)
+def press(scope: Scope, name: Text) -> None:
+    button(scope, name).click()
+
+
+def press_next(app: Frame, box: Locator, step: str) -> None:
+    app.page.wait_for_timeout(DOUBLE_TAP_MS)
+    press(box, step)
+
+
+def link(scope: Scope, name: Text) -> Locator:
+    return scope.get_by_role("link", name=name).first
+
+
+def see(scope: Scope, text: Text, timeout: float = 8_000) -> None:
+    expect(scope.get_by_text(text).filter(visible=True).first).to_be_visible(timeout=timeout)
+
+
+def go(app: Frame, page: str) -> None:
+    app.get_by_role("navigation", name="Pages").get_by_role("link", name=page).click()
+
+
+def rows(app: Frame) -> Locator:
+    return app.locator("#boxes li")
+
+
+def row(app: Frame, text: Text) -> Locator:
+    return app.locator("#boxes li", has_text=text).first
+
+
+def names(app: Frame) -> list[str]:
+    return app.locator("#boxes li .line-clamp-2:is(a)").all_text_contents()
+
+
+def show_stage(app: Frame, stage: str) -> None:
+    press(app.get_by_role("navigation", name="Stages"), re.compile(f"^{stage} "))
+
+
+def open_box(app: Frame, name: str) -> None:
+    app.goto(f"{URL}/boxes?q={name}")
+    row(app, name).get_by_role("link", name=name).click()
+    see(app, "The listing")
+
+
+def menu(app: Frame, owner: Scope, choice: str) -> None:
+    owner.get_by_role("button", name=re.compile("^More for")).first.click()
+    app.locator("[popover]:popover-open").get_by_text(choice, exact=True).click()
 
 
 def pick_box(app: Frame, title: str) -> None:
@@ -67,84 +116,61 @@ def take_photo(app: Frame, title: str) -> None:
     expect(button(app, "Next")).to_be_visible()
 
 
-def next_photo(app: Frame) -> None:
-    app.get_by_role("button", name="Next", exact=True).click()
-
-
 def take_label(app: Frame) -> None:
     app.page.wait_for_function("window.box")
     take_photo(app, "Photograph the label")
-    next_photo(app)
+    press(app, "Next")
 
 
 def reopen_scan(app: Frame) -> None:
-    app.get_by_role("link", name="Home").click()
+    go(app, "Home")
     app.page.wait_for_timeout(1_300)
-    app.get_by_role("link", name="Scan").click()
+    go(app, "Scan")
 
 
-def save_box(app: Frame) -> None:
-    next_photo(app)
-    see(app, re.compile("Last box saved"))
-
-
-def scan(app: Frame, title: str) -> None:
+def scan(app: Frame, title: str, number: int) -> None:
     pick_box(app, title)
     take_label(app)
     take_photo(app, "Photograph the closed box")
-    save_box(app)
-
-
-def choose(app: Frame, option: str) -> None:
-    app.locator(FILTER_BUTTON).click()
-    app.locator("#filter-menu").get_by_role("button", name=option).click()
-    expect(app.locator("#filter-menu")).to_be_hidden()
-
-
-def open_item(app: Frame, show: str, name: str) -> None:
-    app.goto(f"{URL}/boxes?show={show}")
-    app.locator("tbody a", has_text=name).first.click()
-    see(app, "Price research")
-
-
-def edit(app: Frame) -> None:
-    app.get_by_role("button", name="Edit", exact=True).click()
+    press(app, "Next")
+    see(app, f"Box {number} saved.")
 
 
 def pick_category(app: Frame) -> None:
     app.get_by_role("textbox", name="Category").fill("controllers")
-    button(app, "Video Game").click()
+    press(app, re.compile("Video Game"))
 
 
-def save(app: Frame) -> None:
-    app.get_by_role("button", name="Save", exact=True).click()
-    expect(app.get_by_role("button", name="Edit", exact=True)).to_be_visible()
-
-
-def prices(app: Frame) -> list[float]:
-    cells = app.locator("tbody tr").get_by_role("cell").filter(visible=True)
-    texts = [text for text in cells.all_text_contents() if re.fullmatch(r"\$[\d.]+|\W", text)]
-    return [float(text[1:] or "nan") for text in texts]
+def check_first_run(app: Frame) -> None:
+    with step(app, "an empty garage explains how it works"):
+        press(app.page.main_frame, "Empty it")
+        see(app, "Turn your first box into money")
+        link(app, "Scan a box").click()
+        see(app, "Photograph the label")
 
 
 def check_scanning(app: Frame) -> None:
+    flashlight = button(app, "Flashlight")
+    with step(app, "pick the shelf that new boxes go to"):
+        press(app, "Set a shelf")
+        app.get_by_role("textbox", name="Shelf").fill("A3")
+        press(app, "Use it")
+        see(app, "Shelf A3")
     with step(app, "take, retake and keep a photo of the label"):
-        app.get_by_role("link", name="Scan").click()
         pick_box(app, "Sony")
         app.page.wait_for_function("window.box")
         app.wait_for_function(CAMERA_SHOWS_A_BOX)
         take_photo(app, "Photograph the label")
         see(app, "Is the text sharp?")
-        button(app, "Retake photo").click()
+        press(app, "Retake photo")
         take_photo(app, "Photograph the label")
     with step(app, "the flashlight stays on for the next label until it's switched off"):
-        flashlight = button(app, "Flashlight")
-        button(app, "Retake photo").click()
+        press(app, "Retake photo")
         flashlight.click()
         expect(flashlight).to_have_attribute("aria-pressed", "true")
         take_photo(app, "Photograph the label")
         expect(flashlight).to_be_hidden()
-        button(app, "Add another").click()
+        press(app, "Add another")
         expect(flashlight).to_have_attribute("aria-pressed", "true")
         flashlight.click()
         expect(flashlight).to_have_attribute("aria-pressed", "false")
@@ -152,38 +178,39 @@ def check_scanning(app: Frame) -> None:
         see(app, "1 of up to 5 taken for this box.")
         take_photo(app, "Photograph another label")
         with app.page.expect_response("**/scan") as scanned:
-            next_photo(app)
+            press(app, "Next")
         assert len(scanned.value.json()["labels"]) == 2
-    with step(app, "research starts before the photo of the closed box"):
+    with step(app, "pricing starts before the photo of the closed box"):
         see(app.page.main_frame, "Reading the label")
         see(app, "Photograph the closed box")
-    with step(app, "a photo of the closed box finishes it"):
+    with step(app, "a photo of the closed box finishes it, and says which number to write on it"):
         take_photo(app, "Photograph the closed box")
         see(app, "Good for the listing?")
-        save_box(app)
-    with step(app, "a lost connection explains itself, and trying again saves the box"):
+        press(app, "Next")
+        see(app, re.compile("Box 1 saved. Write 1 on it"))
+    with step(app, "a lost connection keeps the box on the phone, and trying again sends it"):
         pick_box(app, "LEGO")
         app.page.route("**/api/items/**", lambda route: route.abort())
         take_label(app)
-        see(app, re.compile("Box not saved"))
+        see(app, "1 box not sent yet.")
         app.page.unroute("**/api/items/**")
-        button(app, "Try again").click()
+        press(app, "Try again")
         expect(button(app, "Try again")).to_be_hidden()
         app.page.route("**/photos", lambda route: route.abort())
         take_photo(app, "Photograph the closed box")
-        next_photo(app)
-        see(app, re.compile("Photo not saved"))
+        press(app, "Next")
+        see(app, "1 photo not sent yet.")
         app.page.unroute("**/photos")
-        button(app, "Try again").click()
-        see(app, re.compile("Last box saved"))
-    with step(app, "scan boxes whose research will fail or find little"):
-        scan(app, "Obscure")
-        scan(app, "Vintage")
+        press(app, "Try again")
+        see(app, "Box 2 saved.")
+    with step(app, "scan a box whose pricing will fail, and one with an unreadable label"):
+        scan(app, "Obscure", 3)
+        scan(app, "Vintage", 4)
     with step(app, "skip the photo of the closed box"):
         pick_box(app, "Nintendo")
         take_label(app)
-        button(app, "Skip photo").click()
-        see(app, re.compile("Last box saved"))
+        press(app, "Skip photo")
+        see(app, "Box 5 saved.")
     with step(app, "without flashlight control, the button opens the phone's own camera"):
         app.evaluate(NO_FLASHLIGHT)
         reopen_scan(app)
@@ -191,7 +218,7 @@ def check_scanning(app: Frame) -> None:
         expect(button(app, "Next")).to_be_visible()
         expect(app.locator("video")).to_have_count(0)
     with step(app, "the phone's own camera stays on for the next label"):
-        button(app, "Add another").click()
+        press(app, "Add another")
         expect(flashlight).to_have_attribute("aria-pressed", "true")
         take_photo(app, "Photograph another label")
         expect(app.locator("video")).to_have_count(0)
@@ -203,212 +230,356 @@ def check_scanning(app: Frame) -> None:
         app.evaluate("() => { navigator.mediaDevices.getUserMedia = () => Promise.reject(); }")
         reopen_scan(app)
         expect(app.locator("video")).to_have_count(0)
-        scan(app, "KitchenAid")
+        scan(app, "KitchenAid", 6)
+    with step(app, "the boxes scanned today are one tap away"):
+        press(app, "6 boxes scanned today")
+        see(app, re.compile("6 boxes scanned today, worth about"))
+        app.page.keyboard.press("Escape")
 
 
 def check_unnamed_box(app: Frame) -> None:
-    with step(app, "a box nobody can identify asks for the product while scanning"):
-        see(app, re.compile("Couldn.t identify a box"), RESEARCH_MS)
-        app.get_by_role("link", name="the product?").click()
-        see(app, re.compile("What.s the product"))
-        expect(app.get_by_role("img", name="Label")).to_be_visible()
+    with step(app, "Home says which box needs a name"):
+        go(app, "Home")
+        link(app, "Name box 4").click(timeout=RESEARCH_MS)
+        see(app, re.compile("What.s in this box"))
+        expect(app.get_by_role("img", name="The label")).to_be_visible()
         expect(button(app, "Find price")).to_be_disabled()
     with step(app, "naming the product starts the pricing"):
         app.get_by_label("Product name").fill("Vintage Radio")
-        button(app, "Find price").click()
+        press(app, "Find price")
         see(app, "$28", RESEARCH_MS)
-        see(app, re.compile("Low confidence"))
+        see(app, re.compile("There were few sales to go by"))
 
 
 def check_home(app: Frame) -> None:
-    with step(app, "Home lists every box, newest first"):
-        app.get_by_role("link", name="Home").click()
-        expect(app.locator("tbody tr")).to_have_count(6)
-        see(app, "Research failed", RESEARCH_MS)
-        see(app, "$38.40", RESEARCH_MS)
-        names = app.locator("tbody a").all_text_contents()
-        assert "KitchenAid" in names[0] and "Sony" in names[-1], names
+    with step(app, "Home lists every box, newest first, with its shelf"):
+        go(app, "Home")
+        expect(rows(app)).to_have_count(6)
+        see(row(app, "Obscure"), re.compile("Couldn.t price it"), RESEARCH_MS)
+        see(row(app, "KitchenAid"), "$38.40", RESEARCH_MS)
+        see(row(app, "Sony"), "Shelf A3")
+        expect(rows(app).first).to_contain_text("KitchenAid")
+        expect(rows(app).last).to_contain_text("Sony")
     with step(app, "sort by price, with unpriced boxes last"):
-        for option, descending in (("Highest price", True), ("Lowest price", False)):
-            choose(app, option)
-            shown = prices(app)
-            assert shown[:5] == sorted(shown[:5], reverse=descending), shown
-            assert all(price != price for price in shown[5:]), shown
-    with step(app, "filters show their count and keep the sorting"):
-        for option in ("Research failed", "Ready to export"):
-            choose(app, option)
-            label = app.locator(FILTER_BUTTON).inner_text()
-            count = re.fullmatch(rf"{option} \((\d+)\) · Lowest price", label)
-            assert count, label
-            expect(app.locator("tbody tr")).to_have_count(int(count[1]))
-    with step(app, "a filter survives opening a box and going back"):
-        choose(app, "Ready to export")
-        app.locator("tbody a", has_text="LEGO").click()
-        see(app, "Price research")
-        app.get_by_role("link", name="Back").click()
-        see(app, re.compile(r"Ready to export \("))
+        for order, first in (("Highest price", "Sony"), ("Lowest price", "Vintage")):
+            app.get_by_label("Sort by").select_option(order)
+            expect(rows(app).first).to_contain_text(first)
+            expect(rows(app).last).to_contain_text("Obscure")
+    with step(app, "search by name or by the number on the box"):
+        search = app.get_by_role("searchbox", name="Search boxes")
+        for text, found in (("falcon", "LEGO"), ("3", "Obscure"), ("GE-1", "Sony")):
+            search.fill(text)
+            expect(rows(app).first).to_contain_text(found)
+        search.fill("nothing like this")
+        see(app, re.compile("Nothing matches"))
+        search.fill("")
+    with step(app, "a stage survives opening a box and going back"):
+        show_stage(app, "Needs details")
+        expect(rows(app).filter(has_text="LEGO")).to_have_count(0)
+        count = rows(app).count()
+        link(row(app, "Nintendo"), "Nintendo").click()
+        see(app, f"of {count}")
+        link(app, "Back").click()
+        expect(rows(app)).to_have_count(count)
 
 
-def check_item(app: Frame) -> None:
-    with step(app, "the condition on the label was saved"):
-        open_item(app, "all", "LEGO")
-        see(app, "Used")
+def check_editing(app: Frame) -> None:
+    price = app.get_by_label("Your own price")
     with step(app, "a discount changes the price"):
-        edit(app)
+        open_box(app, "LEGO")
+        see(app, "Used")
+        link(app, "Edit").click()
         app.get_by_label("Discount").fill("30")
-        save(app)
+        press(app, "Save")
+        see(app, "Box 2 saved")
         see(app, "$105")
     with step(app, "a price that isn't a number is explained"):
-        edit(app)
-        app.get_by_label("Your own price").fill("abc")
-        app.get_by_role("button", name="Save", exact=True).click()
+        link(app, "Edit").click()
+        price.fill("abc")
+        press(app, "Save")
         see(app, re.compile("own price as a number"))
-    with step(app, "cancel throws the changes away"):
-        button(app, "Cancel").click()
-        edit(app)
-        expect(app.get_by_label("Your own price")).to_have_value("")
-        button(app, "Cancel").click()
-    with step(app, "a box with a skipped photo still gets priced"):
-        open_item(app, "all", "Nintendo")
-        see(app, "Nintendo Switch Pro Controller", RESEARCH_MS)
-    with step(app, "adding the skipped photo and the missing category makes a box ready"):
-        see(app, re.compile("Needs a category and a photo"), RESEARCH_MS)
-        app.locator("input[type=file]").first.set_input_files(DEMO / "static/samples/nintendo.jpg")
-        expect(button(app, "Delete photo 1")).to_be_visible()
-        edit(app)
+    with step(app, "going back keeps what you typed, and Cancel throws it away"):
+        app.evaluate("history.back()")
+        link(app, "Edit").click()
+        expect(price).to_have_value("abc")
+        press(app, "Cancel")
+        menu(app, app, "Edit")
+        expect(price).to_have_value("")
+        press(app, "Cancel")
+    with step(app, "add a missing photo and category, then go straight to the next box"):
+        app.goto(f"{URL}/boxes?q=Nintendo")
+        see(row(app, "Nintendo"), "Needs a category and a photo", RESEARCH_MS)
+        link(row(app, "Nintendo"), "Finish").click()
+        expect(app.get_by_role("textbox", name="Category")).to_be_focused()
         pick_category(app)
-        save(app)
-        see(app, re.compile("^Ready to export"))
+        press(app, "Save, next box")
+        see(app, re.compile("Edit box|What.s in this box|Know what it is"))
+        go(app, "Home")
+    with step(app, "when only the photo is missing, add it from the list"):
+        photo = row(app, "Nintendo").locator("input[type=file]")
+        photo.set_input_files(DEMO / "static/samples/nintendo.jpg")
+        see(row(app, "Nintendo"), "Ready to export")
     with step(app, "a category that requires more fields asks for them"):
-        edit(app)
+        open_box(app, "Nintendo")
+        link(app, "Edit").click()
         app.get_by_role("textbox", name="Category").fill("11197")
-        save(app)
-        see(app, re.compile("Needs “Compatible Brand”"))
-        edit(app)
+        press(app, re.compile("Printer"))
+        press(app, "Save")
+        link(app, "Compatible Brand").click()
+        expect(app.get_by_label("Compatible Brand")).to_be_focused()
         app.get_by_label("Compatible Brand").fill("for hp")
-        save(app)
+        press(app, "Save")
+        see(app, "Box 5 is ready to export")
         see(app, "For HP")
-        see(app, re.compile("^Ready to export"))
     with step(app, "a box whose pricing failed is ready once you type a price and category"):
-        open_item(app, "research_failed", "Obscure")
+        open_box(app, "Obscure")
         see(app, re.compile("Claude is busy"))
-        edit(app)
-        app.get_by_label("Your own price").fill("26.40")
+        link(app, "Finish").click()
+        price.fill("26.40")
         pick_category(app)
-        save(app)
+        press(app, "Save")
         see(app, "$26.40")
-        see(app, re.compile("^Ready to export"))
-    with step(app, "the reasoning and the listings behind a price are shown"):
-        open_item(app, "all", "LEGO")
+        see(app, "Box 3 is ready to export")
+    with step(app, "the listings behind a price are shown"):
+        open_box(app, "LEGO")
         see(app, re.compile("Sample reasoning"))
         app.get_by_text("Listings behind the price (3 counted, 1 not)").click()
         see(app, re.compile("Sample sales · Sold .* · For parts"))
 
 
 def check_selling(app: Frame) -> None:
-    with step(app, "Export downloads every ready box, and the file downloads again"):
+    lego = row(app, "LEGO")
+    with step(app, "every ready box has its own Export button, and Undo takes it back"):
         app.goto(f"{URL}/boxes")
+        press(lego, "Export")
+        question = app.get_by_role("dialog")
+        question.get_by_label("Town and state").fill("Springfield, IL")
+        with app.page.expect_download() as one:
+            press(question, "Save and export")
+        assert one.value.path().read_bytes().count(b"\r\nTestApp,GE-") == 1
+        see(app, re.compile("Box 2 exported"))
+        see(lego, re.compile("Goes live"))
+        press(app, "Undo")
+        see(lego, "Ready to export")
+    with step(app, "each file's name says which box is in it"):
         with app.page.expect_download() as first:
-            button(app, "Export").click()
-        expect(button(app, "Nothing to export")).to_be_disabled()
-        app.get_by_role("link", name="Exports").click()
-        see(app, re.compile("Goes live"))
-        see(app, "your scheduled listings")
+            press(lego, "Export")
+        see(lego, re.compile("Goes live"))
         with app.page.expect_download() as second:
-            button(app, "Download again").click()
-        content = first.value.path().read_bytes()
-        assert content == second.value.path().read_bytes()
-        assert b"\r\nTestApp,GE-" in content
-        assert b"\r\nAdd," not in content
-    with step(app, "mark a box listed, sold and shipped"):
-        open_item(app, "exported", "LEGO")
-        for status in ("listed", "sold", "shipped"):
-            button(app, f"Mark as {status}").click()
-        see(app, re.compile("^Shipped"))
-    with step(app, "mark a box rejected by eBay, then archive it"):
-        open_item(app, "exported", "Nintendo")
-        button(app, "eBay rejected").click()
-        expect(button(app, "Export it again")).to_be_visible()
-        button(app, "Archive").click()
-        see(app, re.compile("^Archived"))
-    with step(app, "bring an archived box back, then archive it again"):
-        button(app, "Unarchive").click()
-        see(app, re.compile("^Ready to export"))
-        button(app, "Archive").click()
-        see(app, re.compile("^Archived"))
+            press_next(app, row(app, "Nintendo"), "Export")
+        see(row(app, "Nintendo"), re.compile("Goes live"))
+        files = [first.value.suggested_filename, second.value.suggested_filename]
+        assert files[0].endswith("-box-2.csv") and files[1].endswith("-box-5.csv"), files
+    with step(app, "a file downloads again exactly as it was"):
+        go(app, "Exports")
+        see(app, "Get them on eBay")
+        with app.page.expect_download() as again:
+            press(app, "Download")
+        assert again.value.path().read_bytes() == second.value.path().read_bytes()
+    with step(app, "mark listed, sold and shipped with the button on the row"):
+        go(app, "Home")
+        for label, status in (
+            ("Mark listed", "Goes live"),
+            ("Mark sold", "Ship by"),
+            ("Mark shipped", "Shipped"),
+        ):
+            press_next(app, lego, label)
+            see(lego, re.compile(status))
+        see(app, re.compile("Made"))
+    with step(app, "undo a sale"):
+        press_next(app, row(app, "Nintendo"), "Mark listed")
+        press_next(app, row(app, "Nintendo"), "Mark sold")
+        see(app, re.compile(r"Box 5 sold. \+\$"))
+        press(app, "Undo")
+        expect(button(row(app, "Nintendo"), "Mark sold")).to_be_visible()
+    with step(app, "mark a box rejected by eBay, and find it under Next up"):
+        menu(app, row(app, "Nintendo"), "eBay rejected it")
+        link(app, "Fix box 5").click()
+        see(app, "eBay rejected this box")
+        expect(button(app, "Export again")).to_be_visible()
+    with step(app, "archive a box, find it and bring it back"):
+        press(app, "Dismiss")
+        press(app, "Archive")
+        link(app, "See archived").click()
+        press(row(app, "Nintendo"), "Unarchive")
+        see(app, "No boxes at this stage.")
+        show_stage(app, "All")
+        expect(row(app, "Nintendo")).to_be_visible()
+    with step(app, "deleting asks first"):
+        menu(app, row(app, "Nintendo"), "Delete…")
+        press(app.get_by_role("dialog"), "Cancel")
+        menu(app, row(app, "Nintendo"), "Delete…")
+        press(app.get_by_role("dialog"), "Delete")
+        expect(rows(app)).to_have_count(5)
 
 
-def check_other_pages(app: Frame) -> None:
-    discount = app.get_by_label("Default discount")
-    with step(app, "save the default discount"):
-        app.goto(f"{URL}/settings")
+def check_full_garage(app: Frame) -> None:
+    with step(app, "fill the garage with fake boxes"):
+        press(app.page.main_frame, "Fill with fake boxes")
+        see(app, re.compile("waiting in 30 boxes"))
+        see(app, "Ship 4 boxes")
+    with step(app, "a stage sorts by its own date"):
+        for stage, order in (("Listed", "listed"), ("Sold", "due"), ("Shipped", "shipped")):
+            show_stage(app, stage)
+            expect(app.get_by_label("Sort by")).to_have_value(order)
+    with step(app, "mark several boxes at once, and undo it"):
+        show_stage(app, "Listed")
+        press(app, "Select")
+        for number in range(3):
+            rows(app).locator("label").nth(number).click()
+        press(app, "Mark sold (3)")
+        see(app, re.compile(r"3 boxes sold. \+\$"))
+        show_stage(app, "Sold")
+        expect(rows(app)).to_have_count(7)
+        press(app, "Undo")
+        expect(rows(app)).to_have_count(4)
+    with step(app, "what shipping cost comes off what you made"):
+        go(app, "Money")
+        made = app.get_by_text(re.compile(r"^\$[\d,.]+$")).first
+        before = made.inner_text()
+        cost = app.get_by_placeholder("Cost").first
+        cost.fill("10")
+        cost.blur()
+        expect(made).not_to_have_text(before)
+    with step(app, "download the sales for taxes"):
+        with app.page.expect_download() as sales:
+            press(app, "Download for taxes")
+        assert b"Sold for" in sales.value.path().read_bytes()
+
+
+def check_settings(app: Frame) -> None:
+    with step(app, "settings save by themselves"):
+        go(app, "Settings")
+        discount = app.get_by_label("Discount")
         discount.fill("15")
-        button(app, "Save").click()
-        expect(button(app, "Saved")).to_be_visible()
+        discount.blur()
+        see(app, "Saved")
     with step(app, "an impossible discount is explained"):
         discount.fill("999")
-        button(app, "Save").click()
+        discount.blur()
         see(app, re.compile("whole number from 0 to 90"))
+    with step(app, "invite someone, change what they can do, and remove them"):
+        app.get_by_label("Invite someone by email").fill("new@example.com")
+        press(app, "Send invite")
+        see(app, "Invite emailed to new@example.com")
+        role = app.get_by_label("What new@example.com can do")
+        role.select_option("Can change")
+        expect(role).to_be_enabled()
+        person = app.locator("#people li", has_text="new@example.com")
+        menu(app, person, "Remove…")
+        press(app.get_by_role("dialog"), "Remove")
+        expect(person).to_have_count(0)
+    with step(app, "the last owner can't leave"):
+        app.get_by_label("What you@example.com can do").select_option("Can look")
+        press(app.get_by_role("dialog"), "Stop")
+        see(app, re.compile("needs at least one owner"))
+
+
+def log_in_as(app: Frame, name: str) -> None:
+    app.page.get_by_label("Log in as").select_option(f"{name}@example.com")
+    see(app, re.compile("waiting in"))
+
+
+def check_other_people(app: Frame) -> None:
+    with step(app, "someone who can only look sees everything and changes nothing"):
+        log_in_as(app, "dad")
+        see(app, "You can look at everything, but not change it.")
+        expect(app.get_by_role("link", name="Scan", exact=True)).to_have_count(0)
+        expect(button(app, CHANGE_BUTTON)).to_have_count(0)
+        expect(button(app, EXPORT_BUTTON)).to_have_count(0)
+        row(app, "Shelf").get_by_role("link").first.click()
+        see(app, "The listing")
+        expect(link(app, "Edit")).to_have_count(0)
+    with step(app, "someone with two garages sees their own first, and can switch"):
+        log_in_as(app, "mia")
+        expect(rows(app)).to_have_count(3)
+        press(app, "Switch garage")
+        press(app, "Your garage")
+        expect(rows(app)).to_have_count(40)
+    with step(app, "someone who can change boxes still can't export them"):
+        show_stage(app, "Ready")
+        expect(rows(app)).to_have_count(5)
+        expect(button(app, CHANGE_BUTTON)).to_be_visible()
+        expect(button(app, EXPORT_BUTTON)).to_have_count(0)
+    with step(app, "someone who was never invited gets in nowhere"):
+        app.evaluate("document.cookie = 'email=stranger@example.com; path=/'")
+        app.goto(f"{URL}/boxes")
+        see(app, re.compile("Can.t open your garage"))
+        log_in_as(app, "you")
+
+
+def check_trouble(app: Frame) -> None:
     with step(app, "wrong addresses are explained"):
-        app.goto(f"{URL}/items/nope")
+        app.goto(f"{URL}/box?id=nope")
         see(app, "Item not found")
         app.goto(f"{URL}/nope")
         see(app, "Page not found")
-    with step(app, "Home explains when the app can't be reached, and recovers"):
+    with step(app, "a lost connection is explained, and trying again recovers"):
         app.page.route("**/api/**", lambda route: route.abort())
         app.goto(f"{URL}/boxes")
-        see(app, re.compile("Can.t load your items"))
+        see(app, re.compile("Can.t reach the app"))
         app.page.unroute("**/api/**")
-        button(app, "Try again").click()
-        see(app, re.compile("before shipping"))
+        press(app, "Try again")
+        see(app, re.compile("waiting in"))
 
 
-def check_desktop(app: Frame) -> None:
-    app.goto(f"{URL}/boxes")
-    with step(app, "desktop: the table shows every column"):
-        for column in ("Name", "Price", "Category"):
-            expect(app.get_by_role("columnheader", name=column)).to_be_visible()
-    with step(app, "desktop: the filter menu opens under its button"):
-        app.locator(FILTER_BUTTON).click()
-        opener = app.locator(FILTER_BUTTON).bounding_box()
-        menu = app.locator("#filter-menu").bounding_box()
-        assert opener and menu
-        assert 0 <= menu["y"] - opener["y"] - opener["height"] < 20, (opener, menu)
-        app.page.keyboard.press("Escape")
-    with step(app, "desktop: clicking anywhere on a row opens the box"):
-        app.locator("tbody tr").first.get_by_role("cell").last.click(force=True)
-        see(app, "Price research")
-    with step(app, "desktop: type a product name instead of a photo"):
-        app.get_by_role("link", name="Scan").click()
-        expect(button(app, "Next")).to_be_disabled()
-        app.get_by_label("Or type the product name").fill("Vintage Radio")
-        button(app, "Next").click()
-        button(app, "Skip photo").click()
-        see(app, re.compile("Last box saved"))
-    with step(app, "desktop: upload a label and a photo"):
-        app.get_by_role("link", name="Scan").click()
+def check_computer(app: Frame) -> None:
+    page = app.page
+    with step(app, "computer: a menu opens under its button"):
+        opener = button(row(app, "Box 53"), "More for box 53")
+        opener.click()
+        button_box = opener.bounding_box()
+        menu_box = app.locator("[popover]:popover-open").bounding_box()
+        assert button_box and menu_box
+        below = menu_box["y"] - button_box["y"] - button_box["height"]
+        assert 0 <= below < 20, (button_box, menu_box)
+        page.keyboard.press("Escape")
+    with step(app, "computer: a question opens in the middle"):
+        menu(app, row(app, "Box 53"), "Delete…")
+        page.wait_for_timeout(400)
+        question = app.get_by_role("dialog").bounding_box()
+        assert question and abs(question["y"] + question["height"] / 2 - 450) < 20, question
+        page.keyboard.press("Escape")
+    with step(app, "computer: / searches, and the arrow keys go from box to box"):
+        page.keyboard.press("/")
+        page.keyboard.type("toner")
+        expect(rows(app).first).to_contain_text("Toner")
+        first, second, *_ = names(app)
+        row(app, first).get_by_role("link").first.click()
+        expect(app.get_by_role("heading", level=1)).to_have_text(first)
+        page.keyboard.press("ArrowRight")
+        expect(app.get_by_role("heading", level=1)).to_have_text(second)
+        page.keyboard.press("ArrowLeft")
+        expect(app.get_by_role("heading", level=1)).to_have_text(first)
+    with step(app, "computer: type a product name instead of a photo"):
+        go(app, "Scan")
+        press(app, "Type the name instead")
+        expect(app.get_by_label("Product name")).to_be_focused()
+        page.keyboard.type("Vintage Radio")
+        press(app.locator("[popover]:popover-open"), "Next")
+        press(app, "Skip photo")
+        see(app, "Box 59 saved.")
+    with step(app, "computer: upload a label and a photo"):
         for name in ("sony-label", "sony"):
-            with app.page.expect_file_chooser() as chooser:
-                app.get_by_text("Upload photo").click()
+            with page.expect_file_chooser() as chooser:
+                app.get_by_text("Upload a photo").click()
             chooser.value.set_files(DEMO / f"static/samples/{name}.jpg")
-            next_photo(app)
-        see(app, re.compile("Last box saved"))
+            press(app, "Next")
+        see(app, "Box 60 saved.")
 
 
 def check_simulation(page: Page, app: Frame) -> None:
     with step(app, "the simulation shows every step up to the price"):
-        if app is page.main_frame:
-            page.get_by_text(re.compile("What.s happening")).click()
-        page.get_by_role("button", name="Simulate a box").click()
+        press(page, "Simulate a box")
         for text in ("Reading the label", "Writing the listing", "Fetching sales", "bad matches"):
-            see(page.main_frame, re.compile(text), RESEARCH_MS)
-        see(page.main_frame, "Market price $205", RESEARCH_MS)
+            see(page, re.compile(text), RESEARCH_MS)
+        see(page, "Market price $205", RESEARCH_MS)
         see(app, "$174.25", RESEARCH_MS)
 
 
 def check_homepage(page: Page) -> None:
     with step(page.main_frame, "the homepage demo plays from the photo to the live listing"):
-        page.get_by_role("button", name="Start demo").click()
+        press(page, "Start demo")
         for text in (
             re.compile("reads it and looks it up"),
             "653957-001",
@@ -416,20 +587,19 @@ def check_homepage(page: Page) -> None:
             "$60",
             "Live on eBay",
         ):
-            see(page.main_frame, text, RESEARCH_MS)
+            see(page, text, RESEARCH_MS)
     with step(page.main_frame, "a visitor can jump to a step"):
-        page.get_by_role("button", name="Price", exact=True).click()
-        see(page.main_frame, re.compile("picks a fair price"))
+        press(page, "Price")
+        see(page, re.compile("picks a fair price"))
     with step(page.main_frame, "the homepage refuses sign-ups"):
-        page.get_by_role("button", name="Sign up").click()
-        see(page.main_frame, re.compile("Not taking sign-ups"))
+        press(page, "Sign up")
+        see(page, re.compile("Not taking sign-ups"))
 
 
 def open_page(browser: Browser, path: str) -> Page:
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     page.set_default_timeout(8_000)
     page.on("pageerror", lambda error: browser_errors.append(str(error)))
-    page.on("dialog", lambda dialog: dialog.accept())
     page.goto(f"{URL}{path}")
     return page
 
@@ -438,21 +608,22 @@ def main() -> None:
     with sync_playwright() as playwright:
         browser = playwright.firefox.launch()
         page = open_page(browser, "/phone")
-        with page.expect_navigation():
-            page.get_by_role("button", name="Reset test data").click()
         phone = page.frames[1]
-        with step(phone, "reset leaves no boxes"):
-            see(phone, "No boxes yet")
-        check_scanning(phone)
-        check_unnamed_box(phone)
-        check_home(phone)
-        check_item(phone)
-        check_selling(phone)
-        check_other_pages(phone)
+        for check in (
+            check_first_run,
+            check_scanning,
+            check_unnamed_box,
+            check_home,
+            check_editing,
+            check_selling,
+            check_full_garage,
+            check_settings,
+            check_other_people,
+            check_trouble,
+        ):
+            check(phone)
         check_simulation(page, phone)
-        desktop = open_page(browser, "/boxes")
-        check_desktop(desktop.main_frame)
-        check_simulation(desktop, desktop.main_frame)
+        check_computer(open_page(browser, "/boxes").main_frame)
         check_homepage(open_page(browser, "/"))
         browser.close()
     if browser_errors:

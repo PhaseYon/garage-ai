@@ -1,4 +1,5 @@
-import type { Item, UploadLink } from "./types";
+import { forgetGarage, GARAGE_HEADER, savedGarage } from "./garage";
+import type { FullItem, UploadLink } from "./types";
 
 declare global {
   interface Window {
@@ -23,6 +24,13 @@ const INPUT_ERRORS: Record<string, string> = {
   market_price: "Enter the market price as a number, like 24.99.",
   discount_percent: "Enter the discount as a whole number from 0 to 90.",
   final_price: "Enter your own price as a number, like 24.99.",
+  sold_price: "Enter what it sold for as a number, like 24.99.",
+  shipping_cost: "Enter the shipping label’s cost as a number, like 8.25.",
+  sold_at: "Pick the day it sold.",
+  shelf: "A shelf name can have up to 40 characters.",
+  name: "Enter a name, up to 60 characters.",
+  ships_from: "Enter a town and state, like Springfield, IL.",
+  monthly_goal: "Enter your goal as a number, like 500.",
 };
 
 function readableDetail(body: unknown): string {
@@ -39,9 +47,15 @@ export async function request(path: string, init?: RequestInit): Promise<Respons
   const token = await window.Clerk?.session?.getToken();
   const headers = new Headers(init?.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
+  const garage = headers.get(GARAGE_HEADER) ?? savedGarage();
+  if (garage) headers.set(GARAGE_HEADER, garage);
   const response = await fetch(`/api${path}`, { ...init, headers }).catch(() => {
-    throw new Error("Can't reach the app. Check your connection.");
+    throw new Error("Can’t reach the app. Check your connection.");
   });
+  if (response.status === 403 && garage && path === "/me") {
+    forgetGarage();
+    return request(path);
+  }
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => null);
     throw new ApiError(readableDetail(body), body);
@@ -49,17 +63,22 @@ export async function request(path: string, init?: RequestInit): Promise<Respons
   return response;
 }
 
-export async function api<T>(path: string, method = "GET", body?: object): Promise<T> {
+export async function api<T>(
+  path: string,
+  method = "GET",
+  body?: object,
+  headers?: Record<string, string>,
+): Promise<T> {
   const response = await request(path, {
     method,
-    headers: body && { "Content-Type": "application/json" },
+    headers: { ...(body && { "Content-Type": "application/json" }), ...headers },
     body: body && JSON.stringify(body),
   });
   return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
-export async function upload(photo: File): Promise<string> {
-  const { id, url, fields } = await api<UploadLink>("/uploads", "POST");
+export async function upload(photo: Blob, headers?: Record<string, string>): Promise<string> {
+  const { id, url, fields } = await api<UploadLink>("/uploads", "POST", undefined, headers);
   const form = new FormData();
   Object.entries(fields).forEach(([name, value]) => form.append(name, value));
   form.append("file", photo);
@@ -68,8 +87,13 @@ export async function upload(photo: File): Promise<string> {
   return id;
 }
 
-export async function uploadPhoto(itemId: string, photo: File): Promise<Item> {
-  return api<Item>(`/items/${itemId}/photos`, "POST", { upload_id: await upload(photo) });
+export async function uploadPhoto(
+  itemId: string,
+  photo: Blob,
+  headers?: Record<string, string>,
+): Promise<FullItem> {
+  const upload_id = await upload(photo, headers);
+  return api<FullItem>(`/items/${itemId}/photos`, "POST", { upload_id }, headers);
 }
 
 export function errorMessage(error: unknown): string {

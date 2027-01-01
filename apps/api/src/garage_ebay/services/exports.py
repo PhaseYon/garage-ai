@@ -8,11 +8,11 @@ from itertools import chain
 from pathlib import Path
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from garage_ebay.config import get_settings
-from garage_ebay.models import Condition, Export, Item, ItemStatus
-from garage_ebay.services.items import ItemRuleError, get_preferences
+from garage_ebay.models import Condition, Export, Garage, Item, ItemStatus
+from garage_ebay.services.items import DRAFT_STATUSES, ItemRuleError, check_complete
 from garage_ebay.services.photos import photo_link
 from garage_ebay.services.pricing import asking_price
 
@@ -26,6 +26,7 @@ LIVE_CONDITIONS = {
     Condition.USED: 3000,
     Condition.FOR_PARTS: 7000,
 }
+EXPORTABLE = {ItemStatus.READY, ItemStatus.FAILED, ItemStatus.ENDED}
 LIVE_ACTION = "Add"
 GO_LIVE_AFTER = timedelta(hours=24)
 MAX_PHOTOS = 12
@@ -59,7 +60,7 @@ def draft_row(item: Item) -> dict[str, object]:
         "Custom label (SKU)": item.sku,
         "Category ID": item.category_id,
         "Title": one_line(item.title or ""),
-        "Price": item.final_price,
+        "Price": item.exported_price,
         "Quantity": 1,
         "Condition ID": DRAFT_CONDITIONS.get(item.condition),
         "Description": as_html(item.description or ""),
@@ -77,10 +78,10 @@ def live_row(item: Item, starts_at: datetime) -> dict[str, object]:
         "*ConditionID": LIVE_CONDITIONS[item.condition],
         "*C:Brand": one_line(item.brand or ""),
         "*C:Type": one_line(item.item_type or ""),
-        "*Location": get_settings().ships_from,
+        "*Location": one_line(item.garage.ships_from),
         "PicURL": "|".join(photo_link(photo.id) for photo in item.photos[:MAX_PHOTOS]),
         "*Description": as_html(item.description or item.title or ""),
-        "*StartPrice": item.final_price,
+        "*StartPrice": item.exported_price,
         **{f"C:{name}": one_line(value or "") for name, value in item.specifics.items()},
     }
 
@@ -111,36 +112,47 @@ def goes_live() -> bool:
     return bool(get_settings().s3_bucket)
 
 
-def create_export(session: Session) -> Export:
-    items = session.scalars(
-        select(Item)
-        .where(Item.status == ItemStatus.READY)
-        .order_by(Item.created_at, Item.id)
-        .with_for_update()
-    ).all()
-    if not items:
-        raise ItemRuleError("Nothing is ready to export.")
-    preferences = get_preferences(session)
+def create_export(session: Session, garage: Garage, items: Sequence[Item]) -> Export:
+    if goes_live() and not garage.ships_from:
+        raise ItemRuleError("Add the town you ship from in Settings first. eBay asks for it.")
+    if any(item.archived_at or item.status not in EXPORTABLE for item in items):
+        raise ItemRuleError("Only boxes that are ready can be exported.")
     for item in items:
-        item.final_price = asking_price(item, preferences)
+        check_complete(item)
+        item.exported_price = asking_price(item)
     starts_at = datetime.now(UTC) + GO_LIVE_AFTER if goes_live() else None
     content = build_listings(items, starts_at) if starts_at else build_drafts(items)
-    export = Export(item_count=len(items), content=content, starts_at=starts_at)
+    export = Export(
+        garage_id=garage.id, item_count=len(items), content=content, starts_at=starts_at
+    )
     session.add(export)
-    session.flush()
     for item in items:
-        item.export_id = export.id
+        item.export = export
         item.status = ItemStatus.EXPORTED
+        item.listed_at = item.sold_at = item.shipped_at = None
+        item.sold_price = item.shipping_cost = None
     session.commit()
     return export
 
 
-def list_exports(session: Session) -> Sequence[Export]:
-    return session.scalars(
-        select(Export).order_by(Export.created_at.desc(), Export.id.desc())
+def undo_export(session: Session, export: Export) -> None:
+    items = session.scalars(
+        select(Item).where(Item.export_id == export.id).order_by(Item.id).with_for_update()
     ).all()
+    if any(item.status not in DRAFT_STATUSES | {ItemStatus.EXPORTED} for item in items):
+        raise ItemRuleError("Some of these boxes have moved on, so this export can't be undone.")
+    for item in items:
+        item.export = None
+        if item.status is ItemStatus.EXPORTED:
+            item.status = ItemStatus.READY
+    session.delete(export)
+    session.commit()
 
 
-def file_name(export: Export) -> str:
-    kind = "listings" if export.starts_at else "drafts"
-    return f"ebay-{kind}-{export.created_at.astimezone():%Y-%m-%d}-{export.item_count}-items.csv"
+def list_exports(session: Session, garage: Garage) -> Sequence[Export]:
+    return session.scalars(
+        select(Export)
+        .where(Export.garage_id == garage.id)
+        .options(defer(Export.content))
+        .order_by(Export.created_at.desc(), Export.id.desc())
+    ).all()

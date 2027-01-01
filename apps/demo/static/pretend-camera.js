@@ -1,4 +1,8 @@
 if (window.parent !== window) {
+  const phoneLook = new CSSStyleSheet();
+  phoneLook.replaceSync("html { scrollbar-width: none; }");
+  document.adoptedStyleSheets.push(phoneLook);
+
   const images = new Map();
   const lenses = [
     { deviceId: "wide", label: "camera 2, facing back" },

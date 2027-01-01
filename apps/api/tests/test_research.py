@@ -14,14 +14,14 @@ from garage_ebay import worker
 from garage_ebay.config import get_settings
 from garage_ebay.db import in_session
 from garage_ebay.lambdas import pricing
-from garage_ebay.models import Condition, Item, ItemStatus, Photo, ResearchState
+from garage_ebay.models import Condition, Garage, Item, ItemStatus, Photo, ResearchState
 from garage_ebay.services import claude, queue, research
 from garage_ebay.services.claude import ResearchError
 from garage_ebay.services.photos import label_keys
 from garage_ebay.services.research import NO_PRICE
 from garage_ebay.services.sites import SiteBusyError
 from garage_ebay.services.storage import storage
-from tests.conftest import FakeSites, jpeg, run_pricing, upload
+from tests.conftest import FakeSites, add_item, jpeg, run_pricing, upload
 
 RECENT = "/v1/scrape"
 OLDER = "/v1/sold"
@@ -39,7 +39,7 @@ def connection(engine: Engine) -> Iterator[Connection]:
     with engine.connect() as conn:
         yield conn
         conn.rollback()
-        conn.execute(text("TRUNCATE items, preferences, site_limits CASCADE"))
+        conn.execute(text("TRUNCATE garages, site_limits, rate_limits CASCADE"))
         conn.commit()
 
 
@@ -396,11 +396,13 @@ def test_a_busy_second_site_keeps_the_finished_work(
     assert sum(len(facts.get("listings", [])) for facts in fake.facts) == 4
 
 
-def test_the_worker_starts_the_oldest_boxes_first(session: Session) -> None:
+def test_the_worker_starts_the_oldest_boxes_first(session: Session, garage: Garage) -> None:
     now = datetime.now(UTC)
     minutes = {"new": -1, "old": -2, "later": 1, "busy": 4, "stopped": -3}
     boxes = {
-        name: Item(
+        name: add_item(
+            session,
+            garage,
             research_state=ResearchState.RUNNING
             if name in ("busy", "stopped")
             else ResearchState.WAITING,
@@ -408,8 +410,6 @@ def test_the_worker_starts_the_oldest_boxes_first(session: Session) -> None:
         )
         for name, minute in minutes.items()
     }
-    session.add_all(boxes.values())
-    session.commit()
 
     assert queue.due_boxes(session) == [boxes[name].id for name in ("stopped", "old", "new")]
 
@@ -496,6 +496,27 @@ def test_item_exported_during_research_is_left_alone(
 
     assert (body["status"], body["research_state"]) == ("exported", "failed")
     assert (body["title"], body["price_runs"]) == (None, [])
+
+
+def test_a_box_deleted_during_research_is_forgotten(
+    client: TestClient,
+    session: Session,
+    item: Item,
+    fake: FakeClaude,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    item_id = item.id
+
+    async def delete_meanwhile(*_: object) -> claude.Listing:
+        client.post("/items/delete", json={"ids": [str(item_id)]})
+        return fake.listing
+
+    monkeypatch.setattr(research, "write_listing", delete_meanwhile)
+    queue.enqueue(session, item)
+    run_pricing()
+
+    assert client.get(f"/items/{item_id}").status_code == 404
+    pricing.handler({"Records": [{"body": str(item_id)}]}, None)
 
 
 def test_the_local_worker_prices_boxes_without_sqs(

@@ -1,10 +1,13 @@
 import io
 import uuid
+from collections.abc import Sequence
 
 from PIL import Image, ImageOps
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
-from garage_ebay.models import Item, Photo
+from garage_ebay.models import Garage, Item, Photo, PriceRun
+from garage_ebay.services.garages import next_number
 from garage_ebay.services.items import lock_editable, save_edit
 from garage_ebay.services.queue import enqueue
 from garage_ebay.services.storage import PUBLIC_FOLDER, storage
@@ -62,9 +65,21 @@ def take_upload(upload_id: uuid.UUID, max_side: int = MAX_SIDE) -> bytes:
     return jpeg
 
 
-def add_box(session: Session, labels: list[uuid.UUID], product_name: str | None) -> Item:
+def add_box(
+    session: Session,
+    garage: Garage,
+    labels: list[uuid.UUID],
+    box_id: uuid.UUID | None = None,
+    **fields: str | None,
+) -> Item:
     jpegs = [take_upload(label, MAX_LABEL_SIDE) for label in labels]
-    item = Item(product_name=product_name, label_count=len(jpegs))
+    item = Item(
+        id=box_id or uuid.uuid7(),
+        garage=garage,
+        number=next_number(session, garage),
+        label_count=len(jpegs),
+        **fields,
+    )
     session.add(item)
     session.flush()
     for key, jpeg in zip(label_keys(item), jpegs, strict=True):
@@ -92,3 +107,17 @@ def delete_photo(session: Session, photo: Photo) -> Item:
     save_edit(session, item)
     storage().delete(key)
     return item
+
+
+def delete_items(session: Session, items: Sequence[Item]) -> None:
+    keys = [
+        key
+        for item in items
+        for key in (*label_keys(item), *(photo_key(photo.id) for photo in item.photos))
+    ]
+    ids = [item.id for item in items]
+    session.execute(delete(Photo).where(Photo.item_id.in_(ids)))
+    session.execute(delete(PriceRun).where(PriceRun.item_id.in_(ids)))
+    session.execute(delete(Item).where(Item.id.in_(ids)))
+    session.commit()
+    storage().delete(*keys)

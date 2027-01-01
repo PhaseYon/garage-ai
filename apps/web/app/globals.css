@@ -6,6 +6,7 @@
   --color-line: #8a8a93;
   --color-fill: #f0f0f3;
   --color-accent: #002fa7;
+  --color-tint: #e9eef9;
   --text-base: 1.0625rem;
   --text-base--line-height: 1.5rem;
   --text-2xl: 1.5rem;
@@ -55,16 +56,58 @@
     @apply text-2xl font-light;
   }
   h2 {
+    @apply text-xl font-light;
+  }
+  h3 {
     @apply font-semibold;
   }
   @media (prefers-reduced-motion: reduce) {
     * {
       animation: none !important;
+      transition: none !important;
     }
   }
   :focus-visible,
   label:has(input[type="file"]:focus-visible) {
     outline: 3px solid var(--color-ink);
     outline-offset: 3px;
+  }
+}
+
+@utility hide-scrollbar {
+  scrollbar-width: none;
+}
+
+@layer components {
+  .sheet {
+    @apply overflow-y-auto overscroll-contain border border-fill bg-white text-left text-ink opacity-0 shadow-[0_0_2rem_#0000001f] transition-[translate,opacity,display,overlay] transition-discrete duration-200 open:opacity-100 starting:open:opacity-0;
+  }
+  @media (width < 48rem) {
+    .sheet {
+      @apply inset-x-0 top-auto bottom-0 m-0 max-h-[85dvh] w-full max-w-none translate-y-full rounded-t-3xl p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop:bg-black/20 open:translate-y-0 starting:open:translate-y-full;
+    }
+  }
+  @media (width >= 48rem) {
+    .sheet {
+      @apply inset-0 m-auto h-fit max-h-[85dvh];
+    }
+    dialog.sheet {
+      @apply max-w-md translate-y-4 rounded-3xl p-3 backdrop:bg-black/20 open:translate-y-0 starting:open:translate-y-4;
+    }
+    .sheet[popover] {
+      @apply rounded-2xl p-2;
+      @supports (top: anchor(bottom)) {
+        inset: auto;
+        top: anchor(bottom);
+        right: anchor(right);
+        margin: 0.25rem 0;
+        max-height: min(32rem, 100dvh - 1rem);
+        position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+        &.from-left {
+          left: anchor(left);
+          right: auto;
+        }
+      }
+    }
   }
 }

@@ -8,9 +8,10 @@ from sqlalchemy import Engine, select, text
 from sqlalchemy.orm import Session
 
 from garage_ebay import tracing
-from garage_ebay.models import Item, ResearchState, Span
+from garage_ebay.models import Garage, ResearchState, Span
 from garage_ebay.services.queue import mark_failed
 from garage_ebay.tracing import PostgresExporter
+from tests.conftest import add_item
 
 
 def test_traces_are_saved_with_their_errors(
@@ -40,16 +41,14 @@ def test_traces_are_saved_with_their_errors(
 
 
 def test_three_failures_in_a_row_raise_the_alarm(
-    session: Session, caplog: pytest.LogCaptureFixture
+    session: Session, garage: Garage, caplog: pytest.LogCaptureFixture
 ) -> None:
     now = datetime.now(UTC)
     outcomes = [ResearchState.FAILED, ResearchState.READY, *[ResearchState.RUNNING] * 3]
     items = [
-        Item(research_state=state, research_at=now + timedelta(seconds=second))
+        add_item(session, garage, research_state=state, research_at=now + timedelta(seconds=second))
         for second, state in enumerate(outcomes)
     ]
-    session.add_all(items)
-    session.commit()
     alarms = []
     for item in items[2:]:
         mark_failed(session, item.id, "Claude is down.")

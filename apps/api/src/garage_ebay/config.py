@@ -15,12 +15,12 @@ class Settings(BaseSettings):
     compsapi_api_key: str | None = None
     auth: Literal["clerk", "local"] = "clerk"
     clerk_issuer: str | None = None
+    clerk_secret_key: str | None = None
     owner_email: str | None = None
     s3_bucket: str | None = None
     queue_url: str | None = None
     aws_region: str = "us-east-2"
     web_url: str = "http://localhost:3000"
-    ships_from: str = ""
     sentry_dsn: str | None = None
     otel_exporter_otlp_endpoint: str | None = None
     otel_exporter_otlp_headers: str = ""

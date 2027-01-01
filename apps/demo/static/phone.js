@@ -1,7 +1,6 @@
 const AIM_MS = 1000;
 const phone = document.querySelector("iframe");
 const list = document.querySelector("#boxes");
-const reset = document.querySelector("#reset");
 let aiming;
 
 function show(id, button) {
@@ -21,10 +20,3 @@ for (const { id, title, note } of await (await fetch("/demo/boxes.json")).json()
   button.onclick = () => show(id, button);
   list.append(button);
 }
-
-reset.onclick = async () => {
-  if (!confirm("Delete all test items, exports and settings?")) return;
-  const done = await fetch("/reset", { method: "POST" }).then(({ ok }) => ok, () => false);
-  if (done) location.reload();
-  else document.querySelector("#error").textContent = "Couldn’t reset. Is the test app running?";
-};

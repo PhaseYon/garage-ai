@@ -1,41 +1,31 @@
 from collections.abc import Sequence
 
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from fastapi import APIRouter, Depends
 
 from garage_ebay.models import Member
-from garage_ebay.routes.access import MemberDep, check_admin
+from garage_ebay.routes.access import GarageDep, check_owner
 from garage_ebay.routes.deps import SessionDep
-from garage_ebay.schemas import MemberModel, MemberUpdate
+from garage_ebay.schemas import Invited, MemberRead, MemberUpdate
+from garage_ebay.services.garages import list_people, remove_person, save_person
+from garage_ebay.services.invites import send_invite
+from garage_ebay.services.limits import INVITES
 
-router = APIRouter(tags=["members"])
-admin = APIRouter(prefix="/members", dependencies=[Depends(check_admin)])
-
-
-@router.get("/me", response_model=MemberModel)
-def read_me(member: MemberDep) -> Member:
-    return member
+router = APIRouter(prefix="/members", tags=["members"], dependencies=[Depends(check_owner)])
 
 
-@admin.get("", response_model=list[MemberModel])
-def list_members(session: SessionDep) -> Sequence[Member]:
-    return session.scalars(select(Member).order_by(Member.email)).all()
+@router.get("", response_model=list[MemberRead])
+def list_members(garage: GarageDep, session: SessionDep) -> Sequence[Member]:
+    return list_people(session, garage)
 
 
-@admin.put("")
-def save(body: MemberUpdate, session: SessionDep) -> MemberUpdate:
-    session.merge(Member(email=body.email, role=body.role))
-    session.commit()
-    return body
+@router.put("")
+def save(body: MemberUpdate, garage: GarageDep, session: SessionDep) -> Invited:
+    if body.invite:
+        INVITES.spend(session, garage.id)
+    save_person(session, garage, body.email, body.role)
+    return Invited(emailed=send_invite(body.email) if body.invite else None)
 
 
-@admin.delete("/{email}", status_code=204)
-def remove(email: str, session: SessionDep) -> None:
-    member = session.get(Member, email.lower())
-    if member is None:
-        raise HTTPException(404, "Person not found")
-    session.delete(member)
-    session.commit()
-
-
-router.include_router(admin)
+@router.delete("/{email}", status_code=204)
+def remove(email: str, garage: GarageDep, session: SessionDep) -> None:
+    remove_person(session, garage, email.lower())

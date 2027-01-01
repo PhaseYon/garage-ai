@@ -4,9 +4,9 @@ Parameters:
   ImageUri: { Type: String }
   S3BUCKET: { Type: String }
   WEBURL: { Type: String }
-  SHIPSFROM: { Type: String }
   OWNEREMAIL: { Type: String }
   CLERKISSUER: { Type: String }
+  CLERKSECRETKEY: { Type: String, NoEcho: true }
   DATABASEURL: { Type: String, NoEcho: true }
   ANTHROPICAPIKEY: { Type: String, NoEcho: true }
   SOLDCOMPSAPIKEY: { Type: String, NoEcho: true }
@@ -25,9 +25,9 @@ Globals:
         S3_BUCKET: !Ref Photos
         QUEUE_URL: !Ref Boxes
         WEB_URL: !Ref WEBURL
-        SHIPS_FROM: !Ref SHIPSFROM
         OWNER_EMAIL: !Ref OWNEREMAIL
         CLERK_ISSUER: !Ref CLERKISSUER
+        CLERK_SECRET_KEY: !Ref CLERKSECRETKEY
         DATABASE_URL: !Ref DATABASEURL
         ANTHROPIC_API_KEY: !Ref ANTHROPICAPIKEY
         SOLDCOMPS_API_KEY: !Ref SOLDCOMPSAPIKEY

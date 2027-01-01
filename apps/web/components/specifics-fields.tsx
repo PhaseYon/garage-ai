@@ -1,12 +1,11 @@
 "use client";
 
-import { useApi } from "@/lib/hooks";
-import type { CategoryRules } from "@/lib/types";
+import { useCategory } from "./category-field";
 import type { ItemDraft } from "./item-form";
 import { DETAIL_LIMIT, ErrorText, Field } from "./ui";
 
 export function SpecificsFields({ draft, categoryId }: { draft: ItemDraft; categoryId: string }) {
-  const { data: rules, error } = useApi<CategoryRules>(`/categories/${categoryId}/fields`);
+  const { data: rules, error } = useCategory(categoryId);
   if (error) return <ErrorText>{error}</ErrorText>;
   if (!rules) return null;
   const names = new Set([...rules.required, ...draft.filled.filter((name) => rules.suggestions[name])]);

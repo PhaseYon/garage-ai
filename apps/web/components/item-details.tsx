@@ -1,23 +1,65 @@
-import { CONDITION_LABELS } from "@/lib/items";
-import type { Item } from "@/lib/types";
+"use client";
 
-export function ItemDetails({ item }: { item: Item }) {
-  const details = [
-    ["Category", item.category],
-    ["Brand", item.brand],
-    ["Type", item.item_type],
-    ...Object.entries(item.specifics),
-    ["Condition", CONDITION_LABELS[item.condition]],
-    ["Description", item.description],
-  ];
+import type { ReactNode } from "react";
+import { showDay } from "@/lib/format";
+import { CONDITION_LABELS } from "@/lib/items";
+import { saveItem } from "@/lib/moves";
+import type { FullItem, Item } from "@/lib/types";
+import { SaveField } from "./ui";
+
+function Details({ title, rows }: { title: string; rows: [string, ReactNode][] }) {
   return (
-    <dl className="grid content-start gap-6 lg:col-start-2 lg:row-span-2">
-      {details.map(([name, value]) => (
-        <div key={name}>
-          <dt className="font-semibold">{name}</dt>
-          <dd className="whitespace-pre-line wrap-anywhere">{value || "–"}</dd>
-        </div>
-      ))}
-    </dl>
+    <section className="grid gap-2">
+      <h2>{title}</h2>
+      <dl className="grid content-start">
+        {rows.map(([name, value]) => (
+          <div
+            key={name}
+            className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 border-b border-fill py-3"
+          >
+            <dt className="text-soft">{name}</dt>
+            <dd className="whitespace-pre-line wrap-anywhere">{value || "–"}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
+
+export const ListingDetails = ({ item }: { item: FullItem }) => (
+  <Details
+    title="The listing"
+    rows={[
+      ["Condition", CONDITION_LABELS[item.condition]],
+      ["Brand", item.brand],
+      ["Type", item.item_type],
+      ...Object.entries(item.specifics),
+      ["Category", item.category],
+      ["Description", item.description],
+    ]}
+  />
+);
+
+export const BoxDetails = ({ item, canEdit }: { item: Item; canEdit: boolean }) => (
+  <Details
+    title="The box"
+    rows={[
+      [
+        "Shelf",
+        <fieldset key="shelf" disabled={!canEdit} className="-my-3">
+          <SaveField
+            label="Shelf"
+            labelClass="sr-only"
+            className="border-transparent"
+            placeholder="Where it’s stored"
+            maxLength={40}
+            value={item.shelf ?? ""}
+            onSave={(shelf) => saveItem(item.id, { shelf })}
+          />
+        </fieldset>,
+      ],
+      ["On eBay orders", item.sku],
+      ["Scanned", showDay(item.created_at)],
+    ]}
+  />
+);

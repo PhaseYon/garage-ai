@@ -26,7 +26,7 @@
       aside { width: 320px; }
       h1 { margin: 0; font-size: 22px; }
       ol { padding-left: 20px; }
-      small, a, #reset { color: #50535c; }
+      small, a { color: #50535c; }
       small { display: block; }
       button { font: inherit; cursor: pointer; }
       #boxes button {
@@ -43,8 +43,7 @@
       }
       #boxes button[aria-pressed="true"] { border-color: #002fa7; }
       #boxes img { width: 48px; height: 48px; border-radius: 8px; }
-      footer { display: flex; justify-content: space-between; margin-top: 16px; font-size: 14px; }
-      #reset { padding: 0; border: 0; background: none; text-decoration: underline; }
+      footer { margin-top: 16px; font-size: 14px; }
     </style>
   </head>
   <body>
@@ -58,11 +57,7 @@
       </ol>
       <p>Prices are made up and appear after about 10 seconds.</p>
       <div id="boxes"></div>
-      <footer>
-        <a href="/boxes" target="_blank">Computer version</a>
-        <button id="reset">Reset test data</button>
-      </footer>
-      <p id="error" role="alert"></p>
+      <footer><a href="/boxes" target="_blank">Computer version</a></footer>
     </aside>
     <script type="module" src="/demo/activity.js"></script>
     <script type="module" src="/demo/phone.js"></script>

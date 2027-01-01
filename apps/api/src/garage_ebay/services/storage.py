@@ -1,4 +1,5 @@
 from functools import lru_cache
+from itertools import batched
 from pathlib import Path
 from typing import Any
 
@@ -8,6 +9,7 @@ from botocore.config import Config
 from garage_ebay.config import get_settings
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+MAX_DELETES = 1000
 LINK_SECONDS = 3600
 PUBLIC_FOLDER = "photos/"
 
@@ -43,8 +45,10 @@ class Bucket:
     def write(self, key: str, jpeg: bytes) -> None:
         s3_client().put_object(Bucket=self.name, Key=key, Body=jpeg, ContentType="image/jpeg")
 
-    def delete(self, key: str) -> None:
-        s3_client().delete_object(Bucket=self.name, Key=key)
+    def delete(self, *keys: str) -> None:
+        for batch in batched(keys, MAX_DELETES, strict=False):
+            objects = [{"Key": key} for key in batch]
+            s3_client().delete_objects(Bucket=self.name, Delete={"Objects": objects, "Quiet": True})
 
 
 class Folder:
@@ -64,8 +68,9 @@ class Folder:
         self.path(key).parent.mkdir(parents=True, exist_ok=True)
         self.path(key).write_bytes(data)
 
-    def delete(self, key: str) -> None:
-        self.path(key).unlink(missing_ok=True)
+    def delete(self, *keys: str) -> None:
+        for key in keys:
+            self.path(key).unlink(missing_ok=True)
 
 
 def storage() -> Bucket | Folder:

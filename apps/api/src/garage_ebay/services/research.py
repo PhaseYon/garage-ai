@@ -25,11 +25,7 @@ from garage_ebay.services.claude import (
     read_label,
     write_listing,
 )
-from garage_ebay.services.items import (
-    EDITABLE_STATUSES,
-    get_preferences,
-    refresh_draft_status,
-)
+from garage_ebay.services.items import refresh_draft_status
 from garage_ebay.services.market import (
     live_listings,
     older_sales,
@@ -166,7 +162,7 @@ def save_label(session: Session, item_id: uuid.UUID, label: Label) -> None:
 
 
 def load_box(session: Session, item_id: uuid.UUID) -> Box | None:
-    item = session.get_one(Item, item_id, with_for_update=True)
+    item = lock_unfinished(session, item_id)
     product_name = item.product_name or item.title
     if not product_name:
         item.research_state = ResearchState.NEEDS_NAME
@@ -202,7 +198,7 @@ def save_listing(
     typed = {name: value for name, value in item.specifics.items() if value}
     item.specifics = fit_specifics(find_rules(session, item.category_id), {**specifics, **typed})
     item.research_findings = findings.model_dump(mode="json")
-    refresh_draft_status(item, get_preferences(session))
+    refresh_draft_status(item)
     session.commit()
 
 
@@ -230,12 +226,14 @@ def save_price(
     if not price:
         item.research_state = ResearchState.FAILED
         item.research_error = NO_PRICE
-    refresh_draft_status(item, get_preferences(session))
+    refresh_draft_status(item)
     session.commit()
 
 
 def lock_unfinished(session: Session, item_id: uuid.UUID) -> Item:
-    item = session.get_one(Item, item_id, with_for_update=True)
-    if item.status not in EDITABLE_STATUSES:
-        raise ResearchError(f"The item was {item.status} before the research finished.")
+    item = session.get(Item, item_id, with_for_update=True)
+    if item is None:
+        raise ResearchError("The box was deleted before the research finished.")
+    if not item.is_editable:
+        raise ResearchError(f"The box was {item.status} before the research finished.")
     return item

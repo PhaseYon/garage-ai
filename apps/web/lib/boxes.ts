@@ -1,67 +1,131 @@
-import { useSyncExternalStore } from "react";
 import { api, errorMessage, upload, uploadPhoto } from "./api";
-import type { Item } from "./types";
+import { reload } from "./cache";
+import { openStore, settled } from "./database";
+import { GARAGE_HEADER, savedGarage } from "./garage";
+import { ITEMS } from "./moves";
+import { createStore, useStore } from "./store";
+import type { FullItem } from "./types";
 
-type NewBox = { labels: File[] } | { product_name: string };
+interface NewBox {
+  labels?: Blob[];
+  product_name?: string;
+  shelf?: string;
+}
 
-interface SavedBox {
-  key: number;
-  box: NewBox;
-  photo?: File;
-  itemId?: string;
+export interface SavedBox extends NewBox {
+  id: string;
+  garage: string | null;
+  photo?: Blob;
+  number?: number;
   state: "saving" | "saved" | "failed";
   error?: string;
+  isRestored?: boolean;
 }
 
-let boxes: SavedBox[] = [];
-const listeners = new Set<() => void>();
+const boxes = createStore<SavedBox[]>([]);
+let isSending = false;
 
-const find = (key: number) => boxes.find((saved) => saved.key === key);
+const find = (id: string) => boxes.get().find((box) => box.id === id);
 
-function update(key: number, changes: Partial<SavedBox>): void {
-  boxes = boxes.map((saved) => (saved.key === key ? { ...saved, ...changes } : saved));
-  listeners.forEach((listener) => listener());
+const isUnsent = ({ number, photo }: SavedBox) => number === undefined || !!photo;
+
+const newId = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  )
+    .join("")
+    .replace(/(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
+
+async function store(box: SavedBox): Promise<void> {
+  const stored = await openStore("boxes");
+  await (isUnsent(box) ? settled(stored.put(box, box.id)) : settled(stored.delete(box.id)));
 }
 
-export function startBox(box: NewBox): number {
-  const key = boxes.length;
-  boxes = [...boxes, { key, box, state: "failed" }];
-  void saveBox(key);
-  return key;
+async function isStored(id: string): Promise<boolean> {
+  return !!(await settled((await openStore("boxes")).count(id)));
 }
 
-export function addPhoto(key: number, photo: File): void {
-  update(key, { photo });
-  void saveBox(key);
+function update(id: string, changes: Partial<SavedBox>): void {
+  boxes.set(boxes.get().map((box) => (box.id === id ? { ...box, ...changes } : box)));
+  const box = find(id);
+  if (box) void store(box).catch(() => undefined);
 }
 
-export async function saveBox(key: number): Promise<void> {
-  if (find(key)?.state === "saving") return;
-  update(key, { state: "saving", error: undefined });
+const forget = (id: string) => boxes.set(boxes.get().filter((box) => box.id !== id));
+
+async function sendBox(id: string): Promise<void> {
   try {
-    for (let saved = find(key); saved && (!saved.itemId || saved.photo); saved = find(key)) {
-      if (!saved.itemId) {
-        const box =
-          "labels" in saved.box
-            ? { labels: await Promise.all(saved.box.labels.map(upload)) }
-            : saved.box;
-        const { id } = await api<Item>("/items/scan", "POST", box);
-        update(key, { itemId: id, box: { labels: [] } });
-      } else if (saved.photo) {
-        await uploadPhoto(saved.itemId, saved.photo);
-        update(key, { photo: undefined });
+    for (let box = find(id); box && isUnsent(box); box = find(id)) {
+      const headers = box.garage ? { [GARAGE_HEADER]: box.garage } : undefined;
+      const { labels = [], product_name, shelf, photo } = box;
+      if (box.number === undefined) {
+        const uploaded = await Promise.all(labels.map((label) => upload(label, headers)));
+        const scan = { id, labels: uploaded, product_name, shelf };
+        const { number } = await api<FullItem>("/items/scan", "POST", scan, headers);
+        update(id, { number, labels: undefined });
+        void reload(ITEMS);
+      } else if (photo) {
+        await uploadPhoto(id, photo, headers);
+        if (find(id)?.photo === photo) update(id, { photo: undefined });
+        void reload(ITEMS);
       }
     }
-    update(key, { state: "saved" });
+    update(id, { state: "saved", error: undefined });
   } catch (error) {
-    update(key, { state: "failed", error: errorMessage(error) });
+    update(id, { state: "failed", error: errorMessage(error) });
   }
 }
 
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-};
-const current = () => boxes;
+const takeTurns = (work: () => Promise<void>) =>
+  navigator.locks ? navigator.locks.request("boxes", work) : work();
 
-export const useBoxes = () => useSyncExternalStore(subscribe, current, current);
+async function sendBoxes(): Promise<void> {
+  if (isSending) return;
+  isSending = true;
+  const nextBox = () => boxes.get().find(({ state }) => state === "saving");
+  await takeTurns(async () => {
+    for (let box = nextBox(); box; box = nextBox()) {
+      if (box.isRestored && !(await isStored(box.id))) forget(box.id);
+      else await sendBox(box.id);
+    }
+  });
+  isSending = false;
+}
+
+export function startBox(box: NewBox): string {
+  const id = newId();
+  boxes.set([...boxes.get(), { ...box, id, garage: savedGarage(), state: "saving" }]);
+  update(id, {});
+  void sendBoxes();
+  return id;
+}
+
+export function addPhoto(id: string, photo: Blob): void {
+  update(id, { photo, state: "saving" });
+  void sendBoxes();
+}
+
+export function retryBoxes(): void {
+  boxes
+    .get()
+    .filter(({ state }) => state === "failed")
+    .forEach(({ id }) => update(id, { state: "saving" }));
+  void sendBoxes();
+}
+
+export async function discardBox(id: string): Promise<void> {
+  forget(id);
+  await settled((await openStore("boxes")).delete(id));
+}
+
+export async function restoreBoxes(): Promise<void> {
+  const stored = await settled((await openStore("boxes")).getAll() as IDBRequest<SavedBox[]>);
+  const lost = stored.filter(({ id }) => !find(id));
+  boxes.set([
+    ...lost.map((box): SavedBox => ({ ...box, state: "saving", isRestored: true })),
+    ...boxes.get(),
+  ]);
+  void sendBoxes();
+}
+
+export const useBoxes = () => useStore(boxes, (all) => all);

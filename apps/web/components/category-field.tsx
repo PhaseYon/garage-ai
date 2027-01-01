@@ -1,78 +1,80 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { api, errorMessage } from "@/lib/api";
-import type { Category } from "@/lib/types";
+import { useState } from "react";
+import { useApi } from "@/lib/cache";
+import { useSettled } from "@/lib/hooks";
+import type { Category, CategoryDetails } from "@/lib/types";
 import { ErrorText, Field, inputClass, StatusText } from "./ui";
 
-const DEBOUNCE_MS = 300;
+export const useCategory = (id: string) =>
+  useApi<CategoryDetails>(id && `/categories/${encodeURIComponent(id)}`);
 
 export function CategoryField({
   value,
+  autoFocus,
   onChange,
 }: {
   value: string;
+  autoFocus: boolean;
   onChange: (id: string) => void;
 }) {
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<Category[]>();
-  const [error, setError] = useState<string>();
-  const search = query.trim() || value;
-  const path = !query && results?.find((category) => category.id === value)?.path;
+  const [query, setQuery] = useState<string>();
+  const search = useSettled(query?.trim() ?? "");
+  const { data: results, error } = useApi<Category[]>(
+    search && `/categories?q=${encodeURIComponent(search)}`,
+  );
+  const [shown, setShown] = useState<Category[]>([]);
+  if (results && results !== shown) setShown(results);
+  const { data: chosen } = useCategory(value);
+  const isSearching = query !== undefined && search !== "";
 
-  useEffect(() => {
-    if (!search) return;
-    let outdated = false;
-    const timer = setTimeout(async () => {
-      try {
-        const found = await api<Category[]>(`/categories?q=${encodeURIComponent(search)}`);
-        if (!outdated) setResults(found);
-      } catch (caught) {
-        if (!outdated) setError(errorMessage(caught));
-      }
-    }, DEBOUNCE_MS);
-    return () => {
-      outdated = true;
-      clearTimeout(timer);
-    };
-  }, [search]);
-
-  const type = (text: string) => {
-    const isId = /^\d*$/.test(text);
-    setQuery(isId ? "" : text);
-    setResults(undefined);
-    setError(undefined);
-    if (isId) onChange(text);
+  const pick = (category: Category) => {
+    onChange(category.id);
+    setQuery(undefined);
   };
 
   return (
-    <div className="grid gap-2">
-      <Field label="Category" hint={path}>
+    <div
+      className="grid gap-2"
+      onBlur={({ currentTarget, relatedTarget }) => {
+        if (value && !currentTarget.contains(relatedTarget)) setQuery(undefined);
+      }}
+    >
+      <Field label="Category" hint={query === undefined && chosen?.path}>
         <input
           className={inputClass}
+          autoFocus={autoFocus}
           autoComplete="off"
-          maxLength={query ? 100 : 16}
-          placeholder="Search, or type an eBay category ID"
-          value={query || value}
-          onChange={(event) => type(event.target.value)}
+          maxLength={100}
+          placeholder="Search, for example: hard drive"
+          value={query ?? chosen?.path.split(" > ").at(-1) ?? ""}
+          onFocus={({ target }) => target.select()}
+          onChange={({ target }) => setQuery(target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") setQuery(undefined);
+            if (event.key !== "Enter" || query === undefined) return;
+            event.preventDefault();
+            if (search === query.trim() && results?.[0]) pick(results[0]);
+          }}
         />
       </Field>
-      <ErrorText>{error}</ErrorText>
+      <ErrorText>{isSearching && error}</ErrorText>
       <StatusText>
-        {search &&
+        {isSearching &&
           results?.length === 0 &&
-          (query
-            ? "No match. Try a plain, whole word, like “toaster”."
-            : "eBay has no category with this ID.")}
+          "No match. Try a plain, whole word, like “toaster”."}
       </StatusText>
-      {query && !!results?.length && (
-        <ul className="max-h-72 overflow-y-auto rounded-lg bg-fill">
-          {results.map((category) => (
+      {isSearching && shown.length > 0 && (
+        <ul
+          className="max-h-72 overflow-y-auto rounded-2xl bg-fill p-2"
+          onMouseDown={(event) => event.preventDefault()}
+        >
+          {shown.map((category) => (
             <li key={category.id}>
               <button
                 type="button"
-                className="min-h-12 w-full cursor-pointer px-4 py-2 text-left"
-                onClick={() => type(category.id)}
+                className="min-h-12 w-full cursor-pointer rounded-xl px-3 py-2 text-left hover:bg-white"
+                onClick={() => pick(category)}
               >
                 {category.path}
               </button>

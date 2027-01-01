@@ -4,7 +4,18 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import ARRAY, DateTime, Enum, ForeignKey, MetaData, Numeric, String, Text, func
+from sqlalchemy import (
+    ARRAY,
+    DateTime,
+    Enum,
+    ForeignKey,
+    MetaData,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -30,7 +41,6 @@ class ItemStatus(enum.StrEnum):
     SHIPPED = "shipped"
     ENDED = "ended"
     FAILED = "failed"
-    ARCHIVED = "archived"
 
 
 class ResearchState(enum.StrEnum):
@@ -61,10 +71,29 @@ def _enum_column[E: enum.StrEnum](enum_cls: type[E], name: str) -> Enum:
     )
 
 
-class Item(Base):
-    __tablename__ = "items"
+EDITABLE = {ItemStatus.SCANNED, ItemStatus.READY, ItemStatus.FAILED, ItemStatus.ENDED}
+
+
+class Garage(Base):
+    __tablename__ = "garages"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
+    name: Mapped[str] = mapped_column(String(60))
+    ships_from: Mapped[str] = mapped_column(String(100), default="")
+    discount_percent: Mapped[int] = mapped_column(default=20)
+    monthly_goal: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    last_number: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Item(Base):
+    __tablename__ = "items"
+    __table_args__ = (UniqueConstraint("garage_id", "number"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
+    garage_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("garages.id"))
+    number: Mapped[int]
+    shelf: Mapped[str | None] = mapped_column(String(40))
     status: Mapped[ItemStatus] = mapped_column(
         _enum_column(ItemStatus, "item_status"), default=ItemStatus.SCANNED
     )
@@ -92,18 +121,31 @@ class Item(Base):
     market_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     discount_percent: Mapped[int | None]
     final_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
-    export_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("exports.id"))
+    exported_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    sold_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    shipping_cost: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    export_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("exports.id"), index=True)
+    listed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sold_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    shipped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
+    garage: Mapped[Garage] = relationship()
+    export: Mapped[Export | None] = relationship()
     photos: Mapped[list[Photo]] = relationship(order_by="Photo.id")
     price_runs: Mapped[list[PriceRun]] = relationship(order_by="PriceRun.id")
 
     @property
     def sku(self) -> str:
-        return f"GE-{self.id.hex[-12:]}"
+        return f"GE-{self.number}"
+
+    @property
+    def is_editable(self) -> bool:
+        return self.status in EDITABLE
 
 
 class Photo(Base):
@@ -128,6 +170,7 @@ class Export(Base):
     __tablename__ = "exports"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
+    garage_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("garages.id"), index=True)
     item_count: Mapped[int]
     content: Mapped[str] = mapped_column(Text)
     starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -153,11 +196,12 @@ class SiteLimit(Base):
     month_used_up: Mapped[bool] = mapped_column(default=False, server_default="false")
 
 
-class Preferences(Base):
-    __tablename__ = "preferences"
+class RateLimit(Base):
+    __tablename__ = "rate_limits"
 
-    id: Mapped[int] = mapped_column(primary_key=True, default=1)
-    discount_percent: Mapped[int] = mapped_column(default=20)
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    used: Mapped[int]
+    resets_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class Role(enum.StrEnum):
@@ -169,8 +213,12 @@ class Role(enum.StrEnum):
 class Member(Base):
     __tablename__ = "members"
 
-    email: Mapped[str] = mapped_column(String(320), primary_key=True)
+    garage_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("garages.id"), primary_key=True)
+    email: Mapped[str] = mapped_column(String(320), primary_key=True, index=True)
     role: Mapped[Role] = mapped_column(_enum_column(Role, "role"))
+    joined_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    garage: Mapped[Garage] = relationship()
 
 
 class Span(Base):

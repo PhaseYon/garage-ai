@@ -1,6 +1,7 @@
 const POLL_MS = 400;
 const SAMPLE = "sony";
 const OPEN = "activity-open";
+const YOU = "you@example.com";
 const phone = document.querySelector("iframe");
 
 const STYLE = `
@@ -11,9 +12,13 @@ const STYLE = `
   :host(.floating) details:not([open]) { width: auto; padding: 8px 16px; }
   @media (max-width: 47.99rem) { :host(.floating) { bottom: 220px; } }
   summary { font-weight: 600; cursor: pointer; }
-  button { width: 100%; margin: 12px 0; padding: 10px; border: 0; border-radius: 10px;
-    background: #002fa7; color: #fff; font: inherit; cursor: pointer; }
+  button { width: 100%; margin-top: 8px; padding: 10px; border: 0; border-radius: 10px;
+    background: #f0f0f3; color: inherit; font: inherit; cursor: pointer; }
+  button:first-of-type { margin-top: 12px; background: #002fa7; color: #fff; }
   button:disabled { opacity: 0.5; }
+  label { display: block; margin: 12px 0; }
+  select { width: 100%; margin-top: 4px; padding: 8px; border: 1px solid #8a8a93;
+    border-radius: 10px; background: #fff; color: inherit; font: inherit; }
   ol { max-height: 60vh; margin: 12px 0; padding: 0; overflow: auto; list-style: none; }
   li { margin-bottom: 12px; padding-left: 12px; border-left: 3px solid #8a8a93; }
   li.working { border-color: #002fa7; animation: pulse 1s infinite alternate; }
@@ -29,7 +34,7 @@ function add(parent, tag, text) {
 }
 
 function openItem(id) {
-  (phone?.contentWindow ?? window).location.assign(`/items/${id}`);
+  app().location.assign(`/box?id=${id}`);
 }
 
 const sample = async (name) => (await fetch(`/demo/samples/${name}.jpg`)).blob();
@@ -58,6 +63,27 @@ async function simulate() {
   openItem(id);
 }
 
+const app = () => phone?.contentWindow ?? window;
+
+function logInAs(email) {
+  document.cookie = `email=${email}; path=/`;
+  localStorage.removeItem("garage");
+  app().location.assign("/boxes");
+}
+
+async function startOver(boxes) {
+  const done = await fetch(`/reset?boxes=${boxes}`, { method: "POST" });
+  if (!done.ok) throw new Error("reset");
+  logInAs(YOU);
+}
+
+function showPeople(select, people) {
+  if (people.join() === [...select.options].map(({ value }) => value).join()) return;
+  const current = document.cookie.match(/email=([^;]+)/)?.[1] ?? YOU;
+  select.replaceChildren();
+  for (const email of people) add(select, "option", email).selected = email === current;
+}
+
 function showPanel() {
   const host = document.createElement("div");
   host.className = phone ? "" : "floating";
@@ -70,8 +96,11 @@ function showPanel() {
     const makeRoom = !phone && panel.open && innerWidth >= 1024;
     document.documentElement.style.paddingRight = makeRoom ? "336px" : "";
   };
-  add(panel, "summary", "What’s happening");
+  add(panel, "summary", "Test app");
   const start = add(panel, "button", "Simulate a box");
+  const full = add(panel, "button", "Fill with fake boxes");
+  const empty = add(panel, "button", "Empty it");
+  const people = add(add(panel, "label", "Log in as"), "select", "");
   const name = add(panel, "b", "");
   const list = add(panel, "ol", "");
   const note = add(panel, "small", "");
@@ -79,12 +108,18 @@ function showPanel() {
   note.textContent = explain;
   let shown;
 
-  start.onclick = async () => {
-    start.disabled = true;
-    note.textContent = explain;
-    await simulate().catch(() => (note.textContent = "Couldn’t start. Is the test app running?"));
-    start.disabled = false;
+  const press = (button, work) => {
+    button.onclick = async () => {
+      button.disabled = true;
+      note.textContent = explain;
+      await work().catch(() => (note.textContent = "That didn’t work. Is the test app running?"));
+      button.disabled = false;
+    };
   };
+  press(start, simulate);
+  press(full, () => startOver(true));
+  press(empty, () => startOver(false));
+  people.onchange = () => logInAs(people.value);
 
   const refresh = async () => {
     if (!panel.open) return;
@@ -92,6 +127,7 @@ function showPanel() {
     if (!text || text === shown) return;
     shown = text;
     const activity = JSON.parse(text);
+    showPeople(people, activity.people);
     name.textContent = activity.name ?? "";
     list.replaceChildren();
     for (const { who, doing, result } of activity.steps) {

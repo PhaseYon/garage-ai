@@ -17,17 +17,21 @@ import httpx
 import uvicorn
 from alembic import command
 from alembic.config import Config
+from fake_boxes import YOU, fill
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageColor
-from sqlalchemy import make_url, text
+from sqlalchemy import make_url, select, text
+from sqlalchemy.orm import Session
 from starlette.middleware.base import RequestResponseEndpoint
 
 from garage_ebay.config import get_settings
 from garage_ebay.db import get_engine
 from garage_ebay.main import app as api
-from garage_ebay.models import Condition
+from garage_ebay.models import Condition, Garage, Member
+from garage_ebay.routes import garages, members
+from garage_ebay.routes.access import signed_in_email
 from garage_ebay.schemas import Comparable
 from garage_ebay.services import exports, research
 from garage_ebay.services.claude import Label, Listing, PriceDecision, ResearchError
@@ -59,8 +63,9 @@ settings.database_url = (
 settings.photo_dir = Path(__file__).parent / "data/photos"
 settings.anthropic_api_key = settings.soldcomps_api_key = settings.compsapi_api_key = None
 settings.sentry_dsn = settings.otel_exporter_otlp_endpoint = None
-settings.auth = "local"
-settings.s3_bucket = settings.queue_url = None
+settings.auth = "clerk"
+settings.owner_email = YOU
+settings.s3_bucket = settings.queue_url = settings.clerk_secret_key = None
 
 
 def sample_box(title: str) -> dict[str, Any]:
@@ -198,7 +203,23 @@ patch.multiple(
     decide_price=pretend_price,
 ).start()
 
+
+def pretend_email(request: Request) -> str:
+    return request.cookies.get("email", YOU)
+
+
+def pretend_invite(email: str) -> bool:
+    start_log(f"Invite for {email}")
+    box_log.get().append(
+        {"who": "Email", "doing": f"Pretend invite to {email}", "result": "Log in as them above"}
+    )
+    return True
+
+
 patch.multiple(exports, goes_live=lambda: True, LIVE_ACTION="TestApp").start()
+patch.multiple(garages, goes_live=lambda: True, send_invite=pretend_invite).start()
+patch.multiple(members, send_invite=pretend_invite).start()
+api.dependency_overrides[signed_in_email] = pretend_email
 
 
 @asynccontextmanager
@@ -231,15 +252,20 @@ def phone() -> FileResponse:
 
 @app.get("/activity")
 def activity() -> dict[str, Any]:
-    return latest
+    with Session(get_engine()) as session:
+        people = session.scalars(select(Member.email).distinct().order_by(Member.email)).all()
+    return {**latest, "people": people}
 
 
 @app.post("/reset", status_code=204)
-def reset() -> None:
+def reset(boxes: bool = False) -> None:
     latest.update(name=None, steps=[])
     with get_engine().begin() as connection:
-        connection.execute(text("TRUNCATE items, exports, preferences, spans CASCADE"))
+        connection.execute(text("TRUNCATE garages, rate_limits, spans CASCADE"))
     shutil.rmtree(settings.photo_dir, ignore_errors=True)
+    if boxes:
+        with Session(get_engine()) as session:
+            fill(session)
 
 
 @app.get("/{path:path}")
@@ -260,5 +286,9 @@ async def web_page(request: Request) -> Response:
 
 if __name__ == "__main__":
     command.upgrade(Config("alembic.ini"), "head")
+    with Session(get_engine()) as session:
+        is_new = session.scalar(select(Garage.id).limit(1)) is None
+    if is_new:
+        reset(boxes=True)
     print("\nTest app: http://localhost:3100/phone\n", flush=True)
     uvicorn.run(app, host="127.0.0.1", port=3100, log_level="warning")

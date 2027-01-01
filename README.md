@@ -48,17 +48,21 @@ Only people you invite can log in. The Sign up button just says sign-ups are clo
    { "email": "{{user.primary_email_address}}" }
    ```
 
-4. Copy `apps/web/.env.example` to `apps/web/.env.local` and paste the publishable key. The secret key isn't used.
-5. In `apps/api/.env`, set `CLERK_ISSUER` to Clerk's Frontend API URL and `OWNER_EMAIL` to your own email. That email is always an admin.
+4. Copy `apps/web/.env.example` to `apps/web/.env.local` and paste the publishable key.
+5. In `apps/api/.env`, set `CLERK_ISSUER` to Clerk's Frontend API URL, `CLERK_SECRET_KEY` to its secret key and `OWNER_EMAIL` to your own email. The secret key is only used to email invites.
 6. Run `./start.sh` and log in.
 
-To let someone else in, invite them in Clerk, then add the same email under Settings → People:
+Every garage is private: its own boxes, exports, people and settings. To let someone into yours, type their email under Settings → People. They get an email with a link.
 
 | Access | Allows |
 | --- | --- |
-| Can look | See everything, change nothing |
-| Can look and change | Scan, edit and export |
-| Admin | All of that, and manage people |
+| Can look | See every box and price, change nothing |
+| Can change | Also scan, edit, archive, delete, and mark boxes listed, sold and shipped |
+| Owner | Also export, invite people and change the garage's settings |
+
+To give someone a garage of their own, press **Start another garage** in Settings and type their email. It starts empty, they own it, and you can't see inside. Only `OWNER_EMAIL` can start garages.
+
+Clerk's free development mode allows 100 people. Past that, Clerk needs a domain you own.
 
 ### Turn on monitoring
 
@@ -75,23 +79,28 @@ docker compose exec db psql -U garage garage_ebay_live -c "select trace_id, name
 
 ## Use it
 
-Home lists every box, newest first, with its photo, name, price and category, and shows what you'd make from everything unsold. Filter sorts by price or shows one status, such as Research failed.
+**Next up** on Home says what needs you first: boxes to ship, then ones eBay rejected, ones missing something, and ones ready to export. Below it are your boxes, with a tab for each stage.
 
 | Step | Where | What you do |
 | --- | --- | --- |
-| 1. Scan | Scan | Photograph the label, close and sharp. "Add another" takes up to 5 labels per box. Claude starts as soon as you press Next. Then photograph the closed box for the listing, or skip it. Move on to the next box while Claude works. On a computer, you can type the product name instead |
+| 1. Scan | Scan | Photograph the label, close and sharp. "Add another" takes up to 5 labels per box. Claude starts as soon as you press Next. Then photograph the closed box for the listing, or skip it. Write the number you see on the box. Move on to the next box while Claude works. You can also type the product name instead |
 | 2. Check | Home | Look over the names, prices and categories. To change one, open it and press Edit |
-| 3. Export | Home | Press Export to download one file with every item that's ready. A box needs a title, photo, price and every field eBay requires for its category |
-| 4. Upload | [Seller Hub](https://www.ebay.com/sh/reports/uploads) | Upload the file, then check eBay's results for failed rows |
+| 3. Export | Home | Press Export on one box, on a few you selected, or under Next up for every ready one. You get one file. A box needs a title, photo, price and every field eBay requires for its category |
+| 4. Upload | [Seller Hub](https://www.ebay.com/sh/reports/uploads) | Upload the file, then check eBay's results for failed rows. The Exports page links to each of these places |
 | 5. Publish | [Scheduled listings](https://www.ebay.com/sh/lst/scheduled) | Delete anything wrong. The rest go live by themselves 24 hours after the export. On your computer, the file makes [drafts](https://www.ebay.com/sh/lst/drafts) instead, and you add photos and publish there |
-| 6. Track | Home | Open the item and mark it listed, sold and shipped |
+| 6. Track | Home | Press Mark listed, Mark sold, then Mark shipped. Every press has an Undo |
+| 7. Count it | Money | See what you made each week, what sells best and what's still to come. "Download for taxes" gives you every sale in one file |
 
-**Price** = the market price Claude decides from recent sales, minus your discount. The item page shows the reasoning and every listing behind it. The default discount is 20%. Change it in Settings (the gear), or per item.
+Pressed the wrong thing, or need an earlier stage? The ⋯ menu on a box moves it to any stage, and archives or deletes it. Archived boxes are under the Archived tab, and Unarchive brings them back.
 
-**You'd make** = the price minus estimated eBay fees, before shipping. eBay prices the label from the box's weight, size and destination, so the app can't know it. Shipping is free for the buyer, so that label comes out of this amount.
+**Price** = the market price Claude decides from recent sales, minus your discount. The page of a box shows the reasoning and every listing behind it. The default discount is 20%. Change it in Settings, or per box.
+
+**You'd make** = the price minus estimated eBay fees, before shipping. eBay prices the label from the box's weight, size and destination, so the app can't know it. Shipping is free for the buyer, so that label comes out of this amount. Type its cost after a sale, and Money counts it.
 
 ### Good to know
 
+- Box 12 shows up as `GE-12` on eBay orders, so you know which box to grab. Set a shelf while scanning to find it faster.
+- "Ship by" is 3 business days after the sale, because that's the handling time in the listing. It doesn't know about holidays.
 - Claude only sees the label photos. The other one is for the listing.
 - If the label only has a part number, Claude searches the web for it, at most 3 times. Each search costs 1 cent.
 - A box counts as new and sealed unless the label says otherwise, such as "refurbished". You can change it with Edit.
@@ -100,7 +109,7 @@ Home lists every box, newest first, with its photo, name, price and category, an
 - Don't open and re-save the file in Excel. It can change the file.
 - Upload a scheduled file within 24 hours, before its start time passes.
 - A drafts file only accepts New or Used and has no photos. For open box and for parts, pick the condition on eBay.
-- An exported item can't be edited. If eBay rejects it, mark it rejected, edit it, then press Export it again.
+- An exported box can't be edited. Exported by mistake? Press Undo on the Exports page before you upload it. If eBay rejects it, choose "eBay rejected it" in its ⋯ menu, edit it, then press Export again.
 
 ### Put it online
 
@@ -115,7 +124,6 @@ This gives you scheduled listings with photos, and a live camera on your phone. 
    DATABASE_URL=the address from Neon
    WEB_URL=https://your-site.vercel.app
    S3_BUCKET=a new name nobody else uses
-   SHIPS_FROM="Your town, NY"
    ```
 
 5. **AWS:** sign in, then deploy. Run the second line again after any change to the API.
@@ -131,7 +139,9 @@ This gives you scheduled listings with photos, and a live camera on your phone. 
 
 ### Use it from your phone
 
-`./start.sh live` has no login, so anyone on the same Wi-Fi who opens the address can use it. Only do this at home.
+Online, open the site on your phone and choose Install or Add to Home screen in the browser's menu. It then opens like an app.
+
+On your computer, `./start.sh live` has no login, so anyone on the same Wi-Fi who opens the address can use it. Only do this at home.
 
 Your phone opens `http://<your computer's address>:3000`. "Take photo" opens your phone's own camera. The live camera inside the page only works over HTTPS.
 
@@ -148,11 +158,13 @@ networkingMode=mirrored
 ./apps/demo/start.sh
 ```
 
-Open http://localhost:3100/phone. Click a box, then take its photos on the pretend phone. "Reset test data" clears everything there.
+Open http://localhost:3100/phone for a pretend phone, or http://localhost:3100/boxes for the computer version. Press **Fill with fake boxes** in the Test app panel to get two garages with three months of made-up sales. On the pretend phone, click a box and take its photos.
 
-The test app shows the same screens as the real app but has its own database and photos, so it can't touch your real items. Prices are made up, and nothing is sent to Claude or the lookup sites. Both apps can run at the same time.
+The test app shows the same screens as the real app but has its own database and photos, so it can't touch your real boxes. Prices are made up, and nothing is sent to Claude, the lookup sites or Clerk. Both apps can run at the same time.
 
-Open **What’s happening** and press **Simulate a box** to watch one box go from label to price, step by step. The steps are scripted.
+- **Log in as** shows the app as someone else: one who can only look, one who can change things, or the owner of another garage.
+- **Simulate a box** shows one box go from label to price, step by step. The steps are scripted.
+- **Empty it** shows what a new garage looks like.
 
 To check that every screen still works, start the test app and run the click-through test. It deletes the boxes in the test app first.
 

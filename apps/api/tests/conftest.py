@@ -21,8 +21,9 @@ from garage_ebay.config import get_settings
 from garage_ebay.db import get_session
 from garage_ebay.lambdas import api, pricing
 from garage_ebay.main import app
-from garage_ebay.models import Item
+from garage_ebay.models import Garage, Item, ItemStatus, Photo
 from garage_ebay.services import market, queue
+from garage_ebay.services.garages import app_owner, next_number, start_garage
 from garage_ebay.services.queue import sqs_client
 from garage_ebay.services.sites import Site
 from garage_ebay.services.storage import s3_client
@@ -85,11 +86,43 @@ def jpeg(width: int = 40, height: int = 30, **metadata: Any) -> bytes:
 
 
 @pytest.fixture
-def item(session: Session) -> Item:
-    item = Item()
+def garage(session: Session) -> Garage:
+    garage = start_garage(session, "Test garage", app_owner()).garage
+    garage.ships_from = "Springfield, IL"
+    session.commit()
+    return garage
+
+
+def add_item(
+    session: Session, garage: Garage, status: ItemStatus = ItemStatus.SCANNED, **fields: Any
+) -> Item:
+    item = Item(garage=garage, number=next_number(session, garage), status=status, **fields)
     session.add(item)
     session.commit()
     return item
+
+
+def ready_item(session: Session, garage: Garage, **fields: Any) -> Item:
+    values = {
+        "status": ItemStatus.READY,
+        "title": "Sony headphones",
+        "category_id": "112529",
+        "brand": "Sony",
+        "item_type": "Headphones",
+        "market_price": 62,
+        "photos": [Photo()],
+        **fields,
+    }
+    return add_item(session, garage, **values)
+
+
+def export(client: TestClient, *items: Item, **options: Any) -> Any:
+    return client.post("/exports", json={"ids": [str(item.id) for item in items]}, **options)
+
+
+@pytest.fixture
+def item(session: Session, garage: Garage) -> Item:
+    return add_item(session, garage)
 
 
 class FakeSites:
@@ -139,7 +172,7 @@ def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(get_settings(), "photo_dir", tmp_path / "photos")
     monkeypatch.setattr(get_settings(), "anthropic_api_key", None)
     monkeypatch.setattr(get_settings(), "s3_bucket", None)
-    monkeypatch.setattr(get_settings(), "ships_from", "Springfield, IL")
+    monkeypatch.setattr(get_settings(), "clerk_secret_key", None)
     monkeypatch.setattr(get_settings(), "queue_url", None)
     monkeypatch.setattr(get_settings(), "soldcomps_api_key", "sold-key")
     monkeypatch.setattr(get_settings(), "compsapi_api_key", "comps-key")

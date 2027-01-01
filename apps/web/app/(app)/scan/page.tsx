@@ -2,22 +2,28 @@
 
 import { useState } from "react";
 import { NameForm } from "@/components/product-name";
+import { LastBox, ScannedToday } from "@/components/scanned-today";
+import { ShelfPicker, useShelf } from "@/components/shelf-picker";
 import { TakePhoto } from "@/components/take-photo";
-import { UnnamedBox } from "@/components/unnamed-box";
+import { Button, Message, Popup } from "@/components/ui";
 import { addPhoto, startBox, useBoxes } from "@/lib/boxes";
+import { useMe } from "@/lib/me";
 
 const MAX_LABELS = 5;
-const LAST_BOX = { saving: "Saving the last box…", saved: "Last box saved.", failed: "" };
 
-export default function ScanPage() {
+function Steps({ shelf }: { shelf?: string }) {
   const last = useBoxes().at(-1);
   const [labels, setLabels] = useState<File[]>([]);
-  const [box, setBox] = useState<number>();
+  const [box, setBox] = useState<string>();
   const [phoneCamera, setPhoneCamera] = useState(false);
-  const camera = { phoneCamera, onPhoneCamera: setPhoneCamera };
+  const camera = {
+    phoneCamera,
+    onPhoneCamera: setPhoneCamera,
+    note: labels.length ? undefined : <LastBox key={last?.id} box={last} />,
+  };
 
   const start = (finished: File[]) => {
-    setBox(startBox({ labels: finished }));
+    setBox(startBox({ labels: finished, shelf }));
     setLabels([]);
   };
 
@@ -27,14 +33,17 @@ export default function ScanPage() {
         key="box"
         {...camera}
         title="Photograph the closed box"
-        hint="Buyers will see this one, so keep the labels out."
+        hint="Buyers see this one, so keep the labels out of it."
         check="Good for the listing?"
         onDone={(photo) => {
           addPhoto(box, photo);
           setBox(undefined);
         }}
-        onSkip={() => setBox(undefined)}
-      />
+      >
+        <Button variant="plain" onClick={() => setBox(undefined)}>
+          Skip photo
+        </Button>
+      </TakePhoto>
     );
   }
 
@@ -50,30 +59,54 @@ export default function ScanPage() {
         onAnother={
           labels.length + 1 < MAX_LABELS ? (label) => setLabels([...labels, label]) : undefined
         }
-        onSkip={() => start(labels)}
-        skip="No more labels"
-      />
+      >
+        <Button variant="plain" onClick={() => start(labels)}>
+          No more labels
+        </Button>
+      </TakePhoto>
     );
   }
 
   return (
-    <>
-      <UnnamedBox />
-      <TakePhoto
-        key="label"
-        {...camera}
-        title="Photograph the label"
-        hint={`${last ? LAST_BOX[last.state] : ""} Get the name or part number close and sharp.`.trim()}
-        check="Is the text sharp?"
-        onDone={(label) => start([label])}
-        onAnother={(label) => setLabels([label])}
-      >
-        <NameForm
-          label="Or type the product name"
-          button="Next"
-          onSubmit={(product_name) => setBox(startBox({ product_name }))}
-        />
-      </TakePhoto>
-    </>
+    <TakePhoto
+      key="label"
+      {...camera}
+      title="Photograph the label"
+      hint="Get the name or part number close and sharp."
+      check="Is the text sharp?"
+      onDone={(label) => start([label])}
+      onAnother={(label) => setLabels([label])}
+    >
+      <Popup title="No label?" trigger="Type the name instead" variant="plain" startsTyping>
+        <div className="px-4 pb-3 md:px-3">
+          <NameForm
+            button="Next"
+            onSubmit={(product_name) => setBox(startBox({ product_name, shelf }))}
+          />
+        </div>
+      </Popup>
+    </TakePhoto>
+  );
+}
+
+export default function ScanPage() {
+  const { garage, canEdit } = useMe();
+  const [shelf, setShelf] = useShelf(garage);
+
+  if (!canEdit) {
+    return (
+      <Message title="You can’t add boxes here">
+        <p className="text-soft">Ask the owner of {garage?.name} to let you make changes.</p>
+      </Message>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-3 pt-3 md:mx-auto md:w-full md:max-w-xl md:pt-6 md:pb-20">
+      <div className="flex flex-wrap justify-between gap-2 px-5 md:px-0">
+        <ShelfPicker shelf={shelf} onPick={setShelf} />
+        <ScannedToday />
+      </div>
+      <Steps shelf={shelf || undefined} />
+    </div>
   );
 }
