@@ -100,7 +100,7 @@ Archiving isn't a stage. It hides a box from Home and the totals, and the box ke
 
 ## What happens when you scan a box
 
-1. The phone asks the API for an upload link, sends the label photo straight to S3, then tells the API it's there.
+1. The phone shrinks the label photo, asks the API for an upload link, sends the photo straight to S3, then tells the API it's there. If the connection drops, it tries each step again up to 3 times before asking you to.
 2. The API shrinks the photo, removes its location data and moves it to `labels/`. It saves the box in Postgres with `research_state` set to `waiting`, and sends the box's id to SQS.
 3. SQS wakes the pricing Lambda, which does the steps below. Up to 4 boxes are priced at once, each in its own copy.
 

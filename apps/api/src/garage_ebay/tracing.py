@@ -10,7 +10,9 @@ from opentelemetry.sdk.resources import SERVICE_NAME, Resource
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, SpanExportResult
 from opentelemetry.util.re import parse_env_headers
+from sentry_sdk.integrations.fastapi import FastApiIntegration
 from sentry_sdk.integrations.logging import LoggingIntegration
+from sentry_sdk.integrations.starlette import StarletteIntegration
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -69,7 +71,12 @@ def start_monitoring() -> None:
     if settings.sentry_dsn:
         sentry_sdk.init(
             dsn=settings.sentry_dsn,
-            integrations=[LoggingIntegration(level=None, event_level=logging.ERROR)],
+            auto_enabling_integrations=False,
+            integrations=[
+                LoggingIntegration(level=None, event_level=logging.ERROR),
+                StarletteIntegration(),
+                FastApiIntegration(),
+            ],
             data_collection={
                 "user_info": False,
                 "cookies": {"mode": "off"},

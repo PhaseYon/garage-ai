@@ -1,4 +1,4 @@
-import { api, upload } from "./api";
+import { api, uploadLabels } from "./api";
 import { change, read, reload, write } from "./cache";
 import { prepareFolder, saveExport } from "./exports";
 import { money } from "./format";
@@ -59,7 +59,7 @@ export async function retryPricing(item: FullItem): Promise<void> {
 }
 
 export async function replaceLabels({ id }: Item, photos: File[]): Promise<void> {
-  const labels = await Promise.all(photos.map((photo) => upload(photo)));
+  const labels = await uploadLabels(photos);
   const item = await change(() => api<FullItem>(`${itemPath(id)}/labels`, "PUT", { labels }));
   saveItems([item]);
   toast({

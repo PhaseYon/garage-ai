@@ -1,5 +1,9 @@
 import { forgetGarage, GARAGE_HEADER, savedGarage } from "./garage";
+import { LABEL_SIDE, PHOTO_SIDE, shrink } from "./photos";
 import type { FullItem, UploadLink } from "./types";
+
+const RETRY_MS = [1_000, 3_000, 6_000];
+const LONGEST_UPLOAD_MS = 30_000;
 
 declare global {
   interface Window {
@@ -81,23 +85,50 @@ export async function api<T>(
   return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
-export async function upload(photo: Blob, headers?: Record<string, string>): Promise<string> {
+export async function keepTrying<T>(work: () => Promise<T>): Promise<T> {
+  for (const wait of RETRY_MS) {
+    try {
+      return await work();
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
+  return work();
+}
+
+async function send(photo: Blob, headers?: Record<string, string>): Promise<string> {
   const { id, url, fields } = await api<UploadLink>("/uploads", "POST", undefined, headers);
   const form = new FormData();
   Object.entries(fields).forEach(([name, value]) => form.append(name, value));
   form.append("file", photo);
-  const response = await fetch(url, { method: "POST", body: form }).catch(() => null);
+  const signal = AbortSignal.timeout(LONGEST_UPLOAD_MS);
+  const response = await fetch(url, { method: "POST", body: form, signal }).catch(() => null);
   if (!response?.ok) throw new Error("Couldn’t upload the photo. It can be up to 20 MB.");
   return id;
 }
+
+async function upload(
+  photo: Blob,
+  maxSide: number,
+  headers?: Record<string, string>,
+): Promise<string> {
+  const small = await shrink(photo, maxSide);
+  return keepTrying(() => send(small, headers));
+}
+
+export const uploadLabels = (labels: Blob[], headers?: Record<string, string>) =>
+  Promise.all(labels.map((label) => upload(label, LABEL_SIDE, headers)));
 
 export async function uploadPhoto(
   itemId: string,
   photo: Blob,
   headers?: Record<string, string>,
 ): Promise<FullItem> {
-  const upload_id = await upload(photo, headers);
-  return api<FullItem>(`/items/${itemId}/photos`, "POST", { upload_id }, headers);
+  const upload_id = await upload(photo, PHOTO_SIDE, headers);
+  return keepTrying(() =>
+    api<FullItem>(`/items/${itemId}/photos`, "POST", { upload_id }, headers),
+  );
 }
 
 export function errorMessage(error: unknown): string {

@@ -23,7 +23,7 @@ FolderDep = Annotated[Folder, Depends(local_folder)]
 
 @router.post("/uploads", status_code=201)
 def create_link() -> UploadLink:
-    upload_id = uuid.uuid4()
+    upload_id = uuid.uuid7()
     url, fields = storage().upload_link(upload_key(upload_id))
     return UploadLink(id=upload_id, url=url, fields=fields)
 

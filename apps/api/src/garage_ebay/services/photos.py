@@ -99,9 +99,11 @@ def add_box(
 
 
 def add_photo(session: Session, item: Item, upload_id: uuid.UUID) -> None:
+    if any(photo.id == upload_id for photo in item.photos):
+        return
     jpeg = take_upload(upload_id)
     lock_editable(session, item)
-    photo = Photo()
+    photo = Photo(id=upload_id)
     item.photos.append(photo)
     session.flush()
     storage().write(photo_key(photo.id), jpeg)

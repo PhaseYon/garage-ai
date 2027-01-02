@@ -67,6 +67,9 @@ def test_only_clean_photos_are_public_in_s3(client: TestClient, item: Item) -> N
     key = f"photos/{photo['id']}.jpg"
     assert photo["url"] == f"https://{BUCKET}.s3.us-east-2.amazonaws.com/{key}"
     assert files() == [key]
+
+    repeated = client.post(f"/items/{item.id}/photos", json={"upload_id": sent})
+    assert (repeated.status_code, len(repeated.json()["photos"])) == (201, 1)
     assert_clean(s3_client().get_object(Bucket=BUCKET, Key=key)["Body"].read())
 
     scanned = client.post("/items/scan", json={"labels": [upload(client, jpeg())]}).json()

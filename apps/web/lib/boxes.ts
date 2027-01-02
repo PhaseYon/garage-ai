@@ -1,4 +1,4 @@
-import { api, errorMessage, upload, uploadPhoto } from "./api";
+import { api, errorMessage, keepTrying, uploadLabels, uploadPhoto } from "./api";
 import { read, reload } from "./cache";
 import { openStore, settled } from "./database";
 import { GARAGE_HEADER } from "./garage";
@@ -60,9 +60,11 @@ async function sendBox(id: string): Promise<void> {
       const { garage, labels = [], product_name, shelf, photo } = box;
       const headers = { [GARAGE_HEADER]: garage };
       if (box.number === undefined) {
-        const uploaded = await Promise.all(labels.map((label) => upload(label, headers)));
+        const uploaded = await uploadLabels(labels, headers);
         const scan = { id, labels: uploaded, product_name, shelf };
-        const { number } = await api<FullItem>("/items/scan", "POST", scan, headers);
+        const { number } = await keepTrying(() =>
+          api<FullItem>("/items/scan", "POST", scan, headers),
+        );
         update(id, { number, labels: undefined });
         void reload(ITEMS);
       } else if (photo) {

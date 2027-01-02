@@ -46,6 +46,7 @@ Resources:
       Environment:
         Variables:
           CLERK_SECRET_KEY: !Ref CLERKSECRETKEY
+      MemorySize: 1769
       Timeout: 30
       FunctionUrlConfig:
         AuthType: NONE
